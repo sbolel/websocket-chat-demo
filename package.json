@@ -43,6 +43,7 @@
     "debug-browser": "open http://localhost:8000",
     "start": "node bin/server",
     "test": "yarn lint && yarn jest",
+    "test:browser": "playwright test",
     "jest": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config='./jest.config.js' --coverage",
     "lint": "eslint . bin/server",
     "lint:fix": "yarn lint --fix",
@@ -67,6 +68,7 @@
     "ws": "8.23.4"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
     "@stylistic/eslint-plugin": "6.1.1",
     "eslint": "10.17.0",
     "eslint-plugin-import-x": "4.20.4",

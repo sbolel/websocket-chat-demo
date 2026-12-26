@@ -1,17 +1,114 @@
 <!doctype html>
-<head>
-  <meta charset="utf-8">
-  <title>WebSocket</title>
-  <meta name="description" content="WebSocket Chat">
-  <meta name="author" content="Sinan Bolel">
-</head>
-<body>
-  <section>
-    <form>
-      <input type="text" autocomplete="off" name="q">
-      <button type="submit">Submit</button>
-    </form>
-  </section>
-  <script src="./index.js"></script>
-</body>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+    <meta name="description" content="A WebSocket echo chat demo">
+    <meta name="theme-color" content="#0b101c">
+    <title>Loopback · WebSocket Chat</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="./styles.css">
+    <script src="./loopback.js" defer></script>
+  </head>
+  <body>
+    <svg class="icon-library" aria-hidden="true" width="0" height="0" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="exchange-icon" viewBox="0 0 24 24">
+        <path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4"/>
+      </symbol>
+      <symbol id="send-icon" viewBox="0 0 24 24">
+        <path d="M4 12h15m-6-6 6 6-6 6"/>
+      </symbol>
+    </svg>
+    <div class="app">
+      <header class="app-header">
+        <div class="brand">
+          <span class="mark brand-mark" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#exchange-icon"/></svg></span>
+          <div>
+            <h1>Loopback</h1>
+            <p>WebSocket echo demo</p>
+          </div>
+        </div>
+        <div class="connection-controls">
+          <div class="connection-status" id="connection-status" data-state="connecting" role="status">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="connection-label">Connecting</span>
+          </div>
+          <button class="reconnect" id="reconnect" type="button" hidden>Reconnect</button>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <aside class="connection" aria-labelledby="connection-heading">
+          <h2 id="connection-heading">Connection</h2>
+          <details id="connection-details" open>
+            <summary id="connection-toggle">Connection details</summary>
+            <p class="session-caption">Page session totals</p>
+            <dl class="session">
+              <div class="endpoint">
+                <dt>Endpoint</dt>
+                <dd><code id="endpoint"></code></dd>
+              </div>
+              <div class="counter">
+                <dt>Sent</dt>
+                <dd id="sent-count">0</dd>
+              </div>
+              <div class="counter">
+                <dt>Received</dt>
+                <dd id="received-count">0</dd>
+              </div>
+            </dl>
+          </details>
+        </aside>
+
+        <section class="chat" aria-labelledby="chat-heading">
+          <header class="chat-header">
+            <h2 id="chat-heading">Echo chat</h2>
+            <p>The server sends each message back to you.</p>
+          </header>
+
+          <div class="transcript" id="transcript" role="region" aria-label="Chat messages" tabindex="0">
+            <div class="empty" id="empty">
+              <span class="mark empty-mark" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#exchange-icon"/></svg></span>
+              <p>No messages yet</p>
+            </div>
+            <ol class="messages" id="messages"></ol>
+          </div>
+
+          <div class="latest-actions" id="latest-actions" hidden>
+            <button class="jump-to-latest" id="jump-to-latest" type="button" aria-controls="transcript">
+              Jump to latest <span id="unseen-count"></span>
+            </button>
+          </div>
+
+          <form class="composer" id="composer">
+            <div class="composer-row">
+              <label class="sr-only" for="message">Message</label>
+              <input id="message" name="message" type="text" dir="auto" autocomplete="off" placeholder="Type a message…" aria-describedby="composer-hint composer-error" disabled>
+              <button class="send" id="send" type="submit" disabled>Send <svg class="icon" aria-hidden="true"><use href="#send-icon"/></svg></button>
+            </div>
+            <p class="composer-hint" id="composer-hint">Enter to send</p>
+            <p class="composer-error" id="composer-error" role="alert"></p>
+          </form>
+        </section>
+      </main>
+    </div>
+
+    <div class="sr-only" id="echo-announcements" aria-live="polite" aria-relevant="additions" aria-atomic="false"></div>
+    <div class="sr-only" id="retry-announcements" aria-live="polite" aria-relevant="additions" aria-atomic="false"></div>
+
+    <template id="message-template">
+      <li class="message">
+        <span class="mark message-mark" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#exchange-icon"/></svg></span>
+        <div class="message-content">
+          <p class="message-author"></p>
+          <p class="message-bubble" dir="auto"></p>
+          <div class="delivery" hidden>
+            <span class="delivery-label"></span>
+            <span class="retry-result" hidden></span>
+            <button class="message-retry" type="button" hidden>Retry</button>
+          </div>
+        </div>
+      </li>
+    </template>
+  </body>
 </html>

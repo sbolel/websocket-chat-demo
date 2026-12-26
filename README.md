@@ -14,11 +14,32 @@ Use [Node.js](https://nodejs.org/en/) 24.15 or later in the 24.x line, or Node.j
 
 `yarn test` - run lint and tests and report coverage
 
+`yarn playwright install chromium` - install Chromium for the browser suite
+
+`yarn test:browser` - run the browser suite against test-owned local servers
+
 `yarn lint` - check source style without editing files. Run `yarn lint:fix` to apply fixes.
 
 `yarn debug` - start server for development, and open client app in default browser
 
 `yarn start` - start server for production
+
+## Message limits
+
+The chat composer accepts up to 16 KiB of UTF-8 text per message. It pauses
+sending when the next message would take the WebSocket's outbound buffer
+over 64 KiB or when 100 sends are waiting for echoes. The draft stays in
+the composer while sending is paused.
+
+The browser retains up to 300 transcript entries, including reconnect
+separators. It clears the oldest settled entries first, including older
+unconfirmed messages and their retry buttons. Page session totals survive
+transcript trimming.
+
+Both server listeners accept text and binary messages up to 1 MiB and
+echo supported frames unchanged. Oversize messages close the socket with
+WebSocket code 1009. Server logs include frame types, byte counts, and
+close and error codes.
 
 ## Dependency resolutions
 
