@@ -5,7 +5,7 @@
   --surface: #161e2e;
   --field: #1a2435;
   --rule: #2d384c;
-  --field-border: #51617b;
+  --field-border: #657594;
   --text: #f3f5ff;
   --muted: #a9b5cb;
   --accent: #a5aaff;
@@ -50,6 +50,20 @@ button:not(:disabled) {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+.icon-library {
+  position: absolute;
+}
+
+.icon {
+  width: 1em;
+  height: 1em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .app {
@@ -407,6 +421,14 @@ button:not(:disabled) {
   color: var(--muted);
 }
 
+.composer input:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+
+.composer input[aria-invalid="true"] {
+  border-color: var(--offline);
+}
+
 .send {
   display: flex;
   align-items: center;
@@ -437,6 +459,16 @@ button:not(:disabled) {
   margin-top: 0.25rem;
   color: var(--offline);
   font-size: 0.8125rem;
+}
+
+@media (forced-colors: active) {
+  .send, .mark, .status-dot {
+    border: 1px solid currentColor;
+  }
+
+  :focus-visible {
+    outline-color: Highlight;
+  }
 }
 
 @media (max-width: 680px) {

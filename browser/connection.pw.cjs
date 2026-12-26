@@ -99,7 +99,7 @@ test('does not take focus from a transcript the user chose during retry', async 
   const retry = page.getByRole('button', { name: 'Reconnect' })
   await expect(retry).toBeFocused({ timeout: 1500 })
   await retry.press('Enter')
-  const transcript = page.getByRole('log', { name: 'Chat messages' })
+  const transcript = page.getByRole('region', { name: 'Chat messages' })
   await transcript.focus()
   await emitSocket(page, 1, 'open')
   await expect(transcript).toBeFocused()

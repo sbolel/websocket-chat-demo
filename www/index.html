@@ -11,10 +11,18 @@
     <script src="./loopback.js" defer></script>
   </head>
   <body>
+    <svg class="icon-library" aria-hidden="true" width="0" height="0" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="exchange-icon" viewBox="0 0 24 24">
+        <path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4"/>
+      </symbol>
+      <symbol id="send-icon" viewBox="0 0 24 24">
+        <path d="M4 12h15m-6-6 6 6-6 6"/>
+      </symbol>
+    </svg>
     <div class="app">
       <header class="app-header">
         <div class="brand">
-          <span class="mark brand-mark" aria-hidden="true">⇄</span>
+          <span class="mark brand-mark" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#exchange-icon"/></svg></span>
           <div>
             <h1>Loopback</h1>
             <p>WebSocket echo demo</p>
@@ -55,9 +63,9 @@
             <p>The server sends each message back to you.</p>
           </header>
 
-          <div class="transcript" id="transcript" role="log" aria-label="Chat messages" tabindex="0">
+          <div class="transcript" id="transcript" role="region" aria-label="Chat messages" tabindex="0">
             <div class="empty" id="empty">
-              <span class="mark empty-mark" aria-hidden="true">⇄</span>
+              <span class="mark empty-mark" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#exchange-icon"/></svg></span>
               <p>No messages yet</p>
             </div>
             <ol class="messages" id="messages"></ol>
@@ -66,8 +74,8 @@
           <form class="composer" id="composer">
             <div class="composer-row">
               <label class="sr-only" for="message">Message</label>
-              <input id="message" name="message" type="text" autocomplete="off" placeholder="Type a message…" aria-describedby="composer-hint" disabled>
-              <button class="send" id="send" type="submit" disabled>Send <span aria-hidden="true">→</span></button>
+              <input id="message" name="message" type="text" dir="auto" autocomplete="off" placeholder="Type a message…" aria-describedby="composer-hint" disabled>
+              <button class="send" id="send" type="submit" disabled>Send <svg class="icon" aria-hidden="true"><use href="#send-icon"/></svg></button>
             </div>
             <p class="composer-hint" id="composer-hint">Enter to send</p>
             <p class="composer-error" id="composer-error" role="alert"></p>
@@ -76,12 +84,14 @@
       </main>
     </div>
 
+    <div class="sr-only" id="echo-announcements" aria-live="polite" aria-relevant="additions" aria-atomic="false"></div>
+
     <template id="message-template">
       <li class="message">
-        <span class="mark message-mark" aria-hidden="true">⇄</span>
+        <span class="mark message-mark" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#exchange-icon"/></svg></span>
         <div class="message-content">
           <p class="message-author"></p>
-          <p class="message-bubble"></p>
+          <p class="message-bubble" dir="auto"></p>
           <div class="delivery" hidden>
             <span class="delivery-label"></span>
             <button class="message-retry" type="button" hidden>Retry</button>

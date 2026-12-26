@@ -32,6 +32,7 @@
   const error = document.getElementById('composer-error')
   const transcript = document.getElementById('transcript')
   const messages = document.getElementById('messages')
+  const announcements = document.getElementById('echo-announcements')
   const empty = document.getElementById('empty')
   const template = document.getElementById('message-template')
   const counters = {
@@ -121,10 +122,20 @@
     deliveryUpdates.clear()
 
     const additions = document.createDocumentFragment()
-    for (const { element } of entries) {
-      if (element.parentNode !== messages) additions.append(element)
+    const echoes = document.createDocumentFragment()
+    for (const { element, direction, text } of entries) {
+      if (element.parentNode === messages) continue
+      additions.append(element)
+      if (direction === 'received') {
+        const announcement = document.createElement('p')
+        const content = document.createElement('bdi')
+        content.textContent = text
+        announcement.append('Server: ', content)
+        echoes.append(announcement)
+      }
     }
     messages.append(additions)
+    if (echoes.childNodes.length) announcements.replaceChildren(echoes)
     empty.hidden = entries.length > 0
     for (const direction of ['sent', 'received']) {
       const total = formatTotal.format(totals[direction])
@@ -140,7 +151,7 @@
     message.classList.add(direction)
     message.querySelector('.message-author').textContent = direction === 'sent' ? 'You' : 'Server'
     message.querySelector('.message-bubble').textContent = text
-    const entry = { element: message, text }
+    const entry = { element: message, direction, text }
     if (direction === 'sent') setDelivery(entry, 'Pending')
     totals[direction]++
     appendEntry(entry)
@@ -180,6 +191,8 @@
     const draftBlock = sendBlock(input.value)
     let retryBlock
     send.disabled = draftBlock !== null
+    if (draftBlock === 'size') input.setAttribute('aria-invalid', 'true')
+    else input.removeAttribute('aria-invalid')
     for (const button of messages.querySelectorAll('.message-retry:not([hidden])')) {
       const block = sendBlock(retryText(button))
       button.disabled = block !== null
