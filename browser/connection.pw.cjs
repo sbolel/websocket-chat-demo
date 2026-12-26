@@ -21,6 +21,18 @@ test('explains direct file opens without constructing a socket', async ({ page }
   expect(await page.evaluate(() => globalThis.loopbackSockets.length)).toBe(0)
 })
 
+test('derives a secure socket URL from an HTTPS origin with a custom port', async ({ page }) => {
+  await installSocketFixture(page)
+  const assets = new Map([['/', 'index.html'], ['/styles.css', 'styles.css'], ['/loopback.js', 'loopback.js']])
+  await page.route('https://loopback.test:8123/**', route => {
+    const asset = assets.get(new URL(route.request().url()).pathname)
+    return asset ? route.fulfill({ path: resolve('www', asset) }) : route.fulfill({ status: 404 })
+  })
+  await page.goto('https://loopback.test:8123/')
+  expect(await page.evaluate(() => globalThis.loopbackSockets[0].url)).toBe('wss://loopback.test:8123')
+  await expect(page.locator('#endpoint')).toHaveText('wss://loopback.test:8123')
+})
+
 test('offers retry after a constructor error', async ({ page }) => {
   await installSocketFixture(page, true)
   await page.goto(app.url)

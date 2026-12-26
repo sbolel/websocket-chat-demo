@@ -89,7 +89,8 @@ test('supports 200% text and a 200% desktop zoom-equivalent layout width', async
   await page.goto(app.url)
   await emitSocket(page, 0, 'open')
   await expect(page.locator('#endpoint')).toBeHidden({ timeout: 1500 })
-  await page.addStyleTag({ content: 'html { font-size: 200%; }' })
+  await page.addStyleTag({ content: ':root { font-size: 200%; }' })
+  await expect(page.locator('html')).toHaveCSS('font-size', '32px')
   const input = page.getByRole('textbox', { name: 'Message' })
   await input.scrollIntoViewIfNeeded()
   await expect(input).toBeInViewport()
@@ -98,4 +99,11 @@ test('supports 200% text and a 200% desktop zoom-equivalent layout width', async
   await input.press('Enter')
   await emitSocket(page, 0, 'message', 'With larger text')
   await expect(page.locator('.received .message-bubble')).toHaveText('With larger text')
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 490 })
+    expect(await page.evaluate(() => globalThis.document.documentElement.scrollWidth)).toBe(width)
+  }
+  await emitSocket(page, 0, 'close')
+  await page.getByRole('button', { name: 'Reconnect' }).scrollIntoViewIfNeeded()
+  expect(await page.evaluate(() => globalThis.document.documentElement.scrollWidth)).toBe(320)
 })

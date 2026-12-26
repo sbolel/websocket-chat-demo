@@ -67,6 +67,7 @@
   let sendFailure = ''
   let renderFrame
   let following = true
+  let transcriptHeight = transcript.clientHeight
   const compact = matchMedia('(max-width: 680px), (max-height: 560px)')
   let compactDetailsOpen = false
 
@@ -105,7 +106,8 @@
     reconnect.setAttribute('aria-disabled', String(retrying))
 
     if (state === 'connected' && focused === reconnect) input.focus()
-    if (!reconnect.hidden && (focused === input || focused === send)) reconnect.focus()
+    const disabledRetry = focused?.classList.contains('message-retry') && focused.disabled
+    if (!reconnect.hidden && (focused === input || focused === send || disabledRetry)) reconnect.focus()
   }
 
   function isNearEnd () {
@@ -130,7 +132,11 @@
 
   function renderTranscript () {
     renderFrame = undefined
-    following = isNearEnd()
+    const height = transcript.clientHeight
+    // A viewport shrink can create scrollable space before ResizeObserver
+    // runs. Keep the previous follow state until that resize is accounted for.
+    if (height === transcriptHeight) following = isNearEnd()
+    transcriptHeight = height
     const rendered = [...messages.children]
     const retained = new Set(entries.map(row => row.element))
     let anchor
@@ -336,8 +342,11 @@
   })
 
   reconnect.addEventListener('click', () => connect(true))
-  transcript.addEventListener('scroll', () => { following = isNearEnd() })
+  transcript.addEventListener('scroll', () => {
+    if (transcript.clientHeight === transcriptHeight) following = isNearEnd()
+  })
   const resize = new ResizeObserver(() => {
+    transcriptHeight = transcript.clientHeight
     if (following) transcript.scrollTop = transcript.scrollHeight
   })
   resize.observe(transcript)

@@ -7,16 +7,19 @@ const staleScript = 'globalThis.legacyScriptLoaded = true'
 let server
 let url
 let legacyAssets
+let requests
 
 test.beforeEach(async () => {
   legacyAssets = {}
+  requests = new Map()
   const app = await startServer({
     override (request, response) {
+      requests.set(request.url, (requests.get(request.url) || 0) + 1)
       const asset = legacyAssets[request.url]
       if (!asset) return false
       response.writeHead(200, {
         'Content-Type': asset.type,
-        'Cache-Control': 'max-age=3600'
+        'Cache-Control': asset.cacheControl || 'max-age=3600'
       })
       response.end(asset.body)
       return true
@@ -76,11 +79,30 @@ test('a warm legacy script cache cannot initialize a fresh Loopback document', a
   expect(errors).toEqual([])
 })
 
-test('cached legacy HTML with a fresh script reloads once into Loopback', async ({ page }) => {
-  const errors = collectErrors(page)
+test('cached legacy HTML with a revalidated script reloads once into Loopback', async ({ page, context }) => {
   legacyAssets['/'] = { type: 'text/html', body: legacyDocument }
+  legacyAssets['/index.js'] = { type: 'text/javascript', body: staleScript, cacheControl: 'no-cache' }
+  await page.goto(url)
+  expect(await page.evaluate(() => globalThis.legacyScriptLoaded)).toBe(true)
+  legacyAssets = {}
+
+  const cachedTab = await context.newPage()
+  const errors = collectErrors(cachedTab)
+  await cachedTab.goto(url, { waitUntil: 'commit' })
+  await expect(cachedTab).toHaveURL(new URL('?loopback=1', url).href)
+  await expectLoopback(cachedTab)
+  expect(requests.get('/')).toBe(1)
+  expect(requests.get('/index.js')).toBe(2)
+  expect(requests.get('/?loopback=1')).toBe(1)
+  expect(errors).toEqual([])
+})
+
+test('legacy transition stops even if the refresh still receives old HTML', async ({ page }) => {
+  legacyAssets['/'] = { type: 'text/html', body: legacyDocument }
+  legacyAssets['/?loopback=1'] = { type: 'text/html', body: legacyDocument, cacheControl: 'no-cache' }
   await page.goto(url, { waitUntil: 'commit' })
   await expect(page).toHaveURL(new URL('?loopback=1', url).href)
-  await expectLoopback(page)
-  expect(errors).toEqual([])
+  await page.waitForLoadState()
+  await expect(page).toHaveTitle('WebSocket')
+  expect(requests.get('/?loopback=1')).toBe(1)
 })
