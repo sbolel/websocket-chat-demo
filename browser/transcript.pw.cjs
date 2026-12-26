@@ -3,6 +3,10 @@ const { emitSocket, installSocketFixture, startServer } = require('./fixtures.cj
 
 let app
 
+// The 1,000-round-trip baseline used 3–4 layouts. Allow six times its peak
+// for browser and tracing variance while catching synchronous layout per bubble.
+const burstLayoutBudget = 24
+
 test.beforeEach(async ({ page }) => {
   app = await startServer()
   await installSocketFixture(page)
@@ -30,16 +34,19 @@ function sendBurst (page, start, count, echo = true, socketIndex = 0) {
   }, { start, count, echo, socketIndex })
 }
 
+async function layoutCount (cdp) {
+  const { metrics } = await cdp.send('Performance.getMetrics')
+  const count = metrics.find(metric => metric.name === 'LayoutCount')?.value
+  expect(Number.isInteger(count), 'Chromium reported an integer LayoutCount').toBe(true)
+  expect(count).toBeGreaterThanOrEqual(0)
+  return count
+}
+
 test('keeps the latest 300 entries and cumulative totals after 1,000 round trips', async ({ page, context }) => {
   const cdp = await context.newCDPSession(page)
   await cdp.send('Performance.enable')
-  const readLayouts = async () => {
-    const { metrics } = await cdp.send('Performance.getMetrics')
-    return metrics.find(metric => metric.name === 'LayoutCount').value
-  }
-  const before = await readLayouts()
+  const before = await layoutCount(cdp)
   await sendBurst(page, 0, 1000)
-  globalThis.console.log('Chromium layout passes for 1,000 round trips:', (await readLayouts()) - before)
   await expect(page.locator('#messages > li')).toHaveCount(300, { timeout: 1500 })
   await expect(page.locator('.received .message-bubble').last()).toHaveText('Burst 999')
   await expect(page.locator('.received .message-bubble').last()).toBeInViewport()
@@ -50,6 +57,15 @@ test('keeps the latest 300 entries and cumulative totals after 1,000 round trips
   expect(notifications.reduce((total, count) => total + count, 0)).toBe(1000)
   expect(notifications.length).toBeLessThanOrEqual(7)
   await expect(page.locator('#echo-announcements')).toContainText('994 more echoes received')
+  const finalHeight = await page.locator('#transcript').evaluate(region => new Promise(resolve => {
+    globalThis.requestAnimationFrame(() => resolve(region.getBoundingClientRect().height))
+  }))
+  expect(finalHeight).toBeGreaterThan(0)
+  const layouts = (await layoutCount(cdp)) - before
+  globalThis.console.log('Chromium layout passes for 1,000 round trips:', layouts, '(budget:', burstLayoutBudget + ')')
+  expect(layouts).toBeGreaterThan(0)
+  expect(layouts).toBeLessThanOrEqual(burstLayoutBudget)
+
   await page.setViewportSize({ width: 850, height: 550 })
   await expect(page.locator('.received .message-bubble').last()).toBeInViewport()
 })
@@ -243,11 +259,7 @@ test('validates each draft once while a multi-frame conversation retains many re
   const beforeOffset = await anchor.evaluate(offset)
   const cdp = await context.newCDPSession(page)
   await cdp.send('Performance.enable')
-  const layoutCount = async () => {
-    const { metrics } = await cdp.send('Performance.getMetrics')
-    return metrics.find(metric => metric.name === 'LayoutCount').value
-  }
-  const beforeLayouts = await layoutCount()
+  const beforeLayouts = await layoutCount(cdp)
   const measurements = await page.evaluate(async () => {
     const doc = globalThis.document
     const input = doc.getElementById('message')
@@ -283,7 +295,7 @@ test('validates each draft once while a multi-frame conversation retains many re
   })
   globalThis.console.log('Multi-frame workload:', JSON.stringify({
     ...measurements,
-    layouts: (await layoutCount()) - beforeLayouts,
+    layouts: (await layoutCount(cdp)) - beforeLayouts,
     retained: await page.locator('#messages > li').count()
   }))
   expect(measurements.encodes).toEqual(Array(8).fill(1))
