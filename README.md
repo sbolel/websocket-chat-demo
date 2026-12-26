@@ -31,6 +31,11 @@ sending when the next message would take the WebSocket's outbound buffer
 over 64 KiB or when 100 sends are waiting for echoes. The draft stays in
 the composer while sending is paused.
 
+The browser retains up to 300 transcript entries, including reconnect
+separators. It clears the oldest settled entries first, including older
+unconfirmed messages and their retry buttons. Page session totals survive
+transcript trimming.
+
 Both server listeners accept text and binary messages up to 1 MiB and
 echo supported frames unchanged. Oversize messages close the socket with
 WebSocket code 1009. Server logs include frame types, byte counts, and

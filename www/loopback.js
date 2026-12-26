@@ -1,9 +1,21 @@
 /** @module ws/www/loopback */
 
-(function ({ AbortController, clearTimeout, document, Intl, location, setTimeout, TextEncoder, WebSocket }) {
+(function ({
+  AbortController,
+  clearTimeout,
+  document,
+  Intl,
+  location,
+  requestAnimationFrame,
+  ResizeObserver,
+  setTimeout,
+  TextEncoder,
+  WebSocket
+}) {
   const maxTextBytes = 16 * 1024
   const maxBufferedBytes = 64 * 1024
   const maxPending = 100
+  const maxEntries = 300
   const utf8 = new TextEncoder()
   const warnings = {
     size: 'Messages can be at most 16 KiB of UTF-8 text.',
@@ -27,6 +39,8 @@
     received: document.getElementById('received-count')
   }
   const totals = { sent: 0, received: 0 }
+  const entries = []
+  const deliveryUpdates = new Set()
   const formatTotal = new Intl.NumberFormat(document.documentElement.lang)
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
   const served = ['http:', 'https:'].includes(location.protocol) && location.host
@@ -45,6 +59,8 @@
   let attempt
   let hasConnected = false
   let sendFailure = ''
+  let renderFrame
+  let following = true
 
   function setConnection (state, detail) {
     const focused = document.activeElement
@@ -63,11 +79,60 @@
     if (!reconnect.hidden && (focused === input || focused === send)) reconnect.focus()
   }
 
-  function appendEntry (entry, follow = false) {
-    const remainingScroll = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight
-    empty.hidden = true
-    messages.append(entry)
-    if (follow || remainingScroll <= 24) transcript.scrollTop = transcript.scrollHeight
+  function isNearEnd () {
+    return transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight <= 24
+  }
+
+  function appendEntry (entry) {
+    entries.push(entry)
+    if (entries.length > maxEntries) {
+      // At most maxPending entries can still match an echo. Prune the oldest
+      // settled entry, including old unconfirmed messages and their retries.
+      const oldestSettled = entries.findIndex(row => row.delivery !== 'Pending')
+      const [removed] = entries.splice(oldestSettled, 1)
+      deliveryUpdates.delete(removed)
+    }
+    scheduleRender()
+  }
+
+  function scheduleRender () {
+    renderFrame ??= requestAnimationFrame(renderTranscript)
+  }
+
+  function renderTranscript () {
+    renderFrame = undefined
+    following = isNearEnd()
+    const rendered = [...messages.children]
+    const retained = new Set(entries.map(row => row.element))
+    let anchor
+    let previousTop
+    if (!following) {
+      const viewportTop = transcript.getBoundingClientRect().top
+      anchor = rendered.find(element => retained.has(element) && element.getBoundingClientRect().bottom > viewportTop)
+      previousTop = anchor?.getBoundingClientRect().top
+    }
+
+    for (const element of rendered) {
+      if (retained.has(element)) continue
+      if (element.contains(document.activeElement)) transcript.focus({ preventScroll: true })
+      element.remove()
+    }
+    for (const entry of deliveryUpdates) renderDelivery(entry)
+    deliveryUpdates.clear()
+
+    const additions = document.createDocumentFragment()
+    for (const { element } of entries) {
+      if (element.parentNode !== messages) additions.append(element)
+    }
+    messages.append(additions)
+    empty.hidden = entries.length > 0
+    for (const direction of ['sent', 'received']) {
+      const total = formatTotal.format(totals[direction])
+      if (counters[direction].textContent !== total) counters[direction].textContent = total
+    }
+
+    if (following) transcript.scrollTop = transcript.scrollHeight
+    else if (anchor) transcript.scrollTop += anchor.getBoundingClientRect().top - previousTop
   }
 
   function appendMessage (direction, text) {
@@ -75,19 +140,26 @@
     message.classList.add(direction)
     message.querySelector('.message-author').textContent = direction === 'sent' ? 'You' : 'Server'
     message.querySelector('.message-bubble').textContent = text
-    if (direction === 'sent') setDelivery(message, 'Pending')
-    appendEntry(message, direction === 'sent')
+    const entry = { element: message, text }
+    if (direction === 'sent') setDelivery(entry, 'Pending')
     totals[direction]++
-    counters[direction].textContent = formatTotal.format(totals[direction])
-    return message
+    appendEntry(entry)
+    return entry
   }
 
   function setDelivery (entry, label) {
-    const delivery = entry.querySelector('.delivery')
+    entry.delivery = label
+    deliveryUpdates.add(entry)
+    scheduleRender()
+  }
+
+  function renderDelivery (entry) {
+    const delivery = entry.element.querySelector('.delivery')
     delivery.hidden = false
-    delivery.querySelector('.delivery-label').textContent = label
+    delivery.querySelector('.delivery-label').textContent = entry.delivery
     const retry = delivery.querySelector('.message-retry')
-    retry.hidden = label !== 'Unconfirmed'
+    retry.hidden = entry.delivery !== 'Unconfirmed'
+    retry.disabled = sendBlock(entry.text) !== null
   }
 
   function sendBlock (text) {
@@ -182,7 +254,7 @@
         const separator = document.createElement('li')
         separator.className = 'session-separator'
         separator.textContent = 'Reconnected'
-        appendEntry(separator)
+        appendEntry({ element: separator })
       }
       hasConnected = true
     }, { ...options, once: true })
@@ -223,6 +295,11 @@
   })
 
   reconnect.addEventListener('click', () => connect(true))
+  transcript.addEventListener('scroll', () => { following = isNearEnd() })
+  const resize = new ResizeObserver(() => {
+    if (following) transcript.scrollTop = transcript.scrollHeight
+  })
+  resize.observe(transcript)
   if (!endpoint) setConnection('local')
   else if (!WebSocket) setConnection('unsupported')
   else connect()
