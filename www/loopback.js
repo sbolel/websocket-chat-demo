@@ -52,6 +52,7 @@
   const deliveryUpdates = new Set()
   const incomingAnnouncements = []
   const retryEntries = new WeakMap()
+  const retryRows = new Set()
   const formatTotal = new Intl.NumberFormat(document.documentElement.lang)
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
   const served = ['http:', 'https:'].includes(location.protocol) && location.host
@@ -70,6 +71,11 @@
   let attempt
   let hasConnected = false
   let sendFailure = ''
+  let draft = { text: '', bytes: 0 }
+  let draftWaiting = false
+  let retryWaiting = false
+  let retryGate
+  let retryRowsChanged = false
   let renderFrame
   let following = true
   let transcriptHeight = transcript.clientHeight
@@ -114,7 +120,7 @@
     hint.textContent = detail || instruction
     sendFailure = ''
     input.disabled = state !== 'connected'
-    updateSend()
+    updateControls()
     reconnect.hidden = !['failed', 'lost', 'reconnecting'].includes(state)
     reconnect.setAttribute('aria-disabled', String(retrying))
 
@@ -135,6 +141,8 @@
       const oldestSettled = entries.findIndex(row => row.delivery !== 'Pending' && row.retryResult !== 'Retrying')
       const [removed] = entries.splice(oldestSettled, 1)
       deliveryUpdates.delete(removed)
+      if (removed.retryButton) retryEntries.delete(removed.retryButton)
+      if (retryRows.delete(removed)) retryRowsChanged = true
     }
     scheduleRender()
   }
@@ -174,6 +182,10 @@
     }
     messages.append(additions)
     announceEchoes()
+    if (retryRowsChanged) {
+      updateRetries()
+      updateBufferCheck()
+    }
     empty.hidden = entries.length > 0
     for (const direction of ['sent', 'received']) {
       const total = formatTotal.format(totals[direction])
@@ -207,14 +219,15 @@
     announcementOverflow = 0
   }
 
-  function appendMessage (direction, text) {
+  function appendMessage (direction, text, bytes) {
     const message = template.content.firstElementChild.cloneNode(true)
     message.classList.add(direction)
     message.querySelector('.message-author').textContent = direction === 'sent' ? 'You' : 'Server'
     message.querySelector('.message-bubble').textContent = text
-    const entry = { element: message, text }
+    const entry = { element: message, text, bytes }
     if (direction === 'sent') {
       const retry = message.querySelector('.message-retry')
+      entry.retryButton = retry
       retry.setAttribute('aria-label', `Retry message ${formatTotal.format(totals.sent + 1)}`)
       retryEntries.set(retry, entry)
       setDelivery(entry, 'Pending')
@@ -230,6 +243,10 @@
 
   function setDelivery (entry, label) {
     entry.delivery = label
+    if (label === 'Unconfirmed') {
+      retryRows.add(entry)
+      retryRowsChanged = true
+    }
     deliveryUpdates.add(entry)
     scheduleRender()
   }
@@ -237,6 +254,8 @@
   function setRetryResult (entry, result) {
     if (!entry) return
     entry.retryResult = result
+    if (result === 'Retry succeeded') retryRows.delete(entry)
+    retryRowsChanged = true
     deliveryUpdates.add(entry)
     scheduleRender()
   }
@@ -245,7 +264,7 @@
     const delivery = entry.element.querySelector('.delivery')
     delivery.hidden = false
     delivery.querySelector('.delivery-label').textContent = entry.delivery
-    const retry = delivery.querySelector('.message-retry')
+    const retry = entry.retryButton
     const result = delivery.querySelector('.retry-result')
     result.hidden = !entry.retryResult
     result.textContent = entry.retryResult || ''
@@ -253,43 +272,56 @@
     if (!showRetry && document.activeElement === retry) transcript.focus({ preventScroll: true })
     retry.hidden = !showRetry
     retry.setAttribute('aria-disabled', String(entry.retryResult === 'Retrying'))
-    retry.disabled = sendBlock(entry.text) !== null
   }
 
-  function sendBlock (text) {
+  function sendBlock ({ bytes }) {
     if (!attempt || attempt.socket.readyState !== WebSocket.OPEN) return 'disconnected'
-    if (!text.trim()) return 'empty'
-    const bytes = utf8.encode(text).byteLength
+    if (!bytes) return 'empty'
     if (bytes > maxTextBytes) return 'size'
     if (attempt.pending.length >= maxPending) return 'pending'
     if (attempt.socket.bufferedAmount + bytes > maxBufferedBytes) return 'buffer'
     return null
   }
 
-  function retryText (button) {
-    return button.closest('.message').querySelector('.message-bubble').textContent
+  function readDraft () {
+    const text = input.value
+    if (draft.text !== text) draft = { text, bytes: text.trim() ? utf8.encode(text).byteLength : 0 }
+    return draft
   }
 
-  function updateSend () {
-    const draftBlock = sendBlock(input.value)
-    let retryBlock
+  function updateDraft () {
+    const draftBlock = sendBlock(readDraft())
+    draftWaiting = draftBlock === 'buffer'
     send.disabled = draftBlock !== null
     if (draftBlock === 'size') input.setAttribute('aria-invalid', 'true')
     else input.removeAttribute('aria-invalid')
-    for (const button of messages.querySelectorAll('.message-retry:not([hidden])')) {
-      const block = sendBlock(retryText(button))
-      button.disabled = block !== null
-      if (block === 'buffer' || block === 'pending') retryBlock = block
-    }
     const feedback = warnings[draftBlock] || sendFailure
     if (error.textContent !== feedback) error.textContent = feedback
+  }
 
+  function updateRetries () {
+    const socket = attempt && attempt.socket.readyState === WebSocket.OPEN ? attempt.socket : undefined
+    const buffered = socket?.bufferedAmount
+    const full = attempt?.pending.length >= maxPending
+    if (!retryRowsChanged && retryGate?.socket === socket && retryGate?.buffered === buffered && retryGate?.full === full) return
+    retryGate = { socket, buffered, full }
+    retryRowsChanged = false
+    retryWaiting = false
+    for (const entry of retryRows) {
+      const block = sendBlock(entry)
+      const retrying = entry.retryResult === 'Retrying'
+      entry.retryButton.disabled = block !== null && (!retrying || block === 'disconnected')
+      retryWaiting ||= !retrying && block === 'buffer'
+    }
+  }
+
+  function updateBufferCheck () {
     if (!attempt) return
-    if (draftBlock === 'buffer' || retryBlock === 'buffer') {
+    if (draftWaiting || retryWaiting) {
       const current = attempt
       current.queueCheck ??= setTimeout(() => {
         current.queueCheck = undefined
-        if (attempt === current) updateSend()
+        if (attempt === current) updateControls()
       }, 100)
     } else {
       clearTimeout(attempt.queueCheck)
@@ -297,23 +329,30 @@
     }
   }
 
-  function sendMessage (text, original) {
+  function updateControls () {
+    updateDraft()
+    updateRetries()
+    updateBufferCheck()
+  }
+
+  function sendMessage (payload, original) {
     if (original && ['Retrying', 'Retry succeeded'].includes(original.retryResult)) return false
-    if (sendBlock(text) !== null) {
-      updateSend()
+    if (sendBlock(payload) !== null) {
+      updateControls()
       return false
     }
+    const { text, bytes } = payload
     try {
       attempt.socket.send(text)
     } catch {
       if (original) setRetryResult(original, 'Retry failed. Try again.')
       else sendFailure = 'Message could not be sent. Try again.'
-      updateSend()
+      updateControls()
       return false
     }
     if (!original) sendFailure = ''
     setRetryResult(original, 'Retrying')
-    attempt.pending.push({ text, entry: appendMessage('sent', text), original, sentAt: performance.now() })
+    attempt.pending.push({ text, entry: appendMessage('sent', text, bytes), original, sentAt: performance.now() })
     if (attempt.pending.length === 1) scheduleEchoDeadline(attempt)
     return true
   }
@@ -387,28 +426,29 @@
       setDelivery(next.entry, 'Echoed')
       setRetryResult(next.original, 'Retry succeeded')
       scheduleEchoDeadline(current)
-      updateSend()
+      updateControls()
     }, options)
   }
 
   composer.addEventListener('submit', event => {
     event.preventDefault()
-    if (!sendMessage(input.value)) return
+    if (!sendMessage(readDraft())) return
     input.value = ''
     input.focus()
-    updateSend()
+    updateControls()
   })
 
   input.addEventListener('input', () => {
     sendFailure = ''
-    updateSend()
+    updateDraft()
+    updateBufferCheck()
   })
 
   messages.addEventListener('click', event => {
     const retry = event.target.closest('.message-retry')
     if (!retry || retry.hidden || retry.disabled) return
     const original = retryEntries.get(retry)
-    if (original && sendMessage(original.text, original)) updateSend()
+    if (original && sendMessage(original, original)) updateControls()
   })
 
   reconnect.addEventListener('click', () => connect(true))

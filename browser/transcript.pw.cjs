@@ -104,3 +104,73 @@ test('keeps the latest echo visible after a live round-trip burst', async ({ bro
     await page.close()
   }
 })
+
+test('validates each draft once while a multi-frame conversation retains many retries', async ({ page, context }) => {
+  await sendBurst(page, 0, 148)
+  await sendBurst(page, 148, 80, false)
+  await emitSocket(page, 0, 'close')
+  await page.getByRole('button', { name: 'Reconnect' }).click()
+  await emitSocket(page, 1, 'open')
+  await expect(page.getByRole('button', { name: /Retry message/ })).toHaveCount(80)
+
+  const anchor = page.locator('.received .message-bubble').getByText('Burst 90', { exact: true })
+  const offset = element => element.getBoundingClientRect().top -
+    element.closest('#transcript').getBoundingClientRect().top
+  await anchor.evaluate(element => {
+    const transcript = element.closest('#transcript')
+    transcript.scrollTop += element.getBoundingClientRect().top - transcript.getBoundingClientRect().top - 25
+  })
+  const beforeOffset = await anchor.evaluate(offset)
+  const cdp = await context.newCDPSession(page)
+  await cdp.send('Performance.enable')
+  const layoutCount = async () => {
+    const { metrics } = await cdp.send('Performance.getMetrics')
+    return metrics.find(metric => metric.name === 'LayoutCount').value
+  }
+  const beforeLayouts = await layoutCount()
+  const measurements = await page.evaluate(async () => {
+    const doc = globalThis.document
+    const input = doc.getElementById('message')
+    const form = doc.getElementById('composer')
+    const socket = globalThis.loopbackSockets[1]
+    const proto = globalThis.TextEncoder.prototype
+    const originalEncode = proto.encode
+    const encodes = []
+    const inputMs = []
+    const frameMs = []
+    let calls = 0
+    proto.encode = function (text) {
+      calls++
+      return originalEncode.call(this, text)
+    }
+    try {
+      for (let i = 0; i < 8; i++) {
+        const start = globalThis.performance.now()
+        const before = calls
+        input.value = 'Frame café ' + i
+        input.dispatchEvent(new globalThis.Event('input', { bubbles: true }))
+        encodes.push(calls - before)
+        inputMs.push(globalThis.performance.now() - start)
+        form.requestSubmit()
+        socket.emit('message', 'Frame café ' + i)
+        await new Promise(resolve => globalThis.requestAnimationFrame(resolve))
+        frameMs.push(globalThis.performance.now() - start)
+      }
+    } finally {
+      proto.encode = originalEncode
+    }
+    return { encodes, inputMs, frameMs }
+  })
+  globalThis.console.log('Multi-frame workload:', JSON.stringify({
+    ...measurements,
+    layouts: (await layoutCount()) - beforeLayouts,
+    retained: await page.locator('#messages > li').count()
+  }))
+  expect(measurements.encodes).toEqual(Array(8).fill(1))
+  expect(await anchor.evaluate(offset)).toBeCloseTo(beforeOffset, 0)
+  await expect(page.locator('#messages > li')).toHaveCount(300)
+  const retry = page.getByRole('button', { name: 'Retry message 149', exact: true })
+  await retry.click()
+  await emitSocket(page, 1, 'message', 'Burst 148')
+  await expect(page.locator('.sent .delivery-label').last()).toHaveText('Echoed')
+})
