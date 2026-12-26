@@ -19,3 +19,7 @@ Use [Node.js](https://nodejs.org/en/) 24.15 or later in the 24.x line, or Node.j
 `yarn debug` - start server for development, and open client app in default browser
 
 `yarn start` - start server for production
+
+## Dependency resolutions
+
+Jest’s coverage and reporting tools and nodemon still declare affected `glob` or `minimatch` ranges. Yarn resolves only those ranges to patched versions. Remove each resolution when its parent accepts a patched release, then rerun Jest coverage and the debug restart check.
