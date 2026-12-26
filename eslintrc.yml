@@ -19,3 +19,7 @@ rules:
   eol-last:
     - error
     - always
+  # The legacy resolver cannot follow Chalk 6's package exports.
+  node/no-missing-require:
+    - error
+    - allowModules: [chalk]
