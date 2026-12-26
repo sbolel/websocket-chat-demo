@@ -34,6 +34,22 @@ function sendBurst (page, start, count, echo = true, socketIndex = 0) {
   }, { start, count, echo, socketIndex })
 }
 
+function receiveBurst (page, count, start = 0) {
+  return page.evaluate(async ({ count, start }) => {
+    for (let i = start; i < start + count; i++) {
+      globalThis.loopbackSockets[0].emit('message', 'Incoming ' + i)
+    }
+    await new Promise(resolve => globalThis.requestAnimationFrame(resolve))
+  }, { count, start })
+}
+
+function scrollToOlderMessages (transcript) {
+  return transcript.evaluate(region => new Promise(resolve => {
+    region.scrollTop = 0
+    globalThis.requestAnimationFrame(() => resolve())
+  }))
+}
+
 async function layoutCount (cdp) {
   const { metrics } = await cdp.send('Performance.getMetrics')
   const count = metrics.find(metric => metric.name === 'LayoutCount')?.value
@@ -218,6 +234,61 @@ test('counts a compact-layout retry and clears the control on manual return to l
   await expect(jump).toBeHidden()
   await expect(transcript).toBeFocused()
   await expect(transcript.locator('.received').last()).toBeInViewport()
+})
+
+test('qualifies activity only when unseen bubbles leave history', async ({ page }) => {
+  await sendBurst(page, 0, 150)
+  const transcript = page.getByRole('region', { name: 'Chat messages' })
+  const jump = page.getByRole('button', { name: /Jump to latest/ })
+  let received = 150
+  for (const count of [299, 300, 301, 350]) {
+    await scrollToOlderMessages(transcript)
+    await receiveBurst(page, count, received)
+    received += count
+    const qualifier = count > 300 ? ' · 300 still available' : ''
+    const expected = `Jump to latest ${count} new messages${qualifier}`
+    await expect(jump).toHaveText(expected, { timeout: 1500 })
+    await expect(jump).toHaveAccessibleName(expected)
+    await expect(transcript.locator('.message')).toHaveCount(300)
+    if (count === 299) await expect(transcript.locator('.message-bubble').first()).toHaveText('Burst 149')
+    if (count === 350) await transcript.evaluate(region => { region.scrollTop = region.scrollHeight })
+    else await jump.press('Enter')
+    await expect(jump).toBeHidden()
+  }
+  await expect(page.locator('#sent-count')).toHaveText('150')
+  await expect(page.locator('#received-count')).toHaveText('1,400')
+  await scrollToOlderMessages(transcript)
+  await receiveBurst(page, 1, received)
+  await expect(jump).toHaveText('Jump to latest 1 new message')
+  await expect(page.locator('#received-count')).toHaveText('1,401')
+})
+
+test('measures retained activity across several frames, a separator, and a pending send', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await sendBurst(page, 0, 150)
+  const transcript = page.getByRole('region', { name: 'Chat messages' })
+  await scrollToOlderMessages(transcript)
+  const jump = page.getByRole('button', { name: /Jump to latest/ })
+  await receiveBurst(page, 170)
+  await expect(jump).toHaveText('Jump to latest 170 new messages')
+  await receiveBurst(page, 180, 170)
+  await expect(jump).toHaveText('Jump to latest 350 new messages · 300 still available', { timeout: 1500 })
+  await emitSocket(page, 0, 'close')
+  await page.getByRole('button', { name: 'Reconnect' }).click()
+  await emitSocket(page, 1, 'open')
+  await expect(transcript.getByText('Reconnected', { exact: true })).toHaveCount(1)
+  await expect(jump).toHaveText('Jump to latest 350 new messages · 299 still available')
+  const input = page.getByRole('textbox', { name: 'Message' })
+  await input.fill('Pending across trims')
+  await input.press('Enter')
+  await expect(jump).toHaveText('Jump to latest 351 new messages · 299 still available')
+  await expect(transcript.locator('.sent .delivery-label')).toHaveText('Pending')
+  await emitSocket(page, 1, 'message', 'Pending across trims')
+  await expect(jump).toHaveText('Jump to latest 352 new messages · 299 still available')
+  await expect(transcript.locator('#messages > li')).toHaveCount(300)
+  await expect(page.locator('#sent-count')).toHaveText('151')
+  await expect(page.locator('#received-count')).toHaveText('501')
+  await expect(input).toBeFocused()
 })
 
 test('keeps the latest echo visible after a live round-trip burst', async ({ browser }) => {
