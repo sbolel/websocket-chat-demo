@@ -234,3 +234,23 @@ test('delivery transitions use retry state independently of the displayed copy',
     sent: 2
   })
 })
+
+test('announces an interrupted retry when its echo times out', async ({ page }) => {
+  await page.clock.install()
+  await page.reload()
+  await emitSocket(page, 0, 'open')
+  const input = page.getByRole('textbox', { name: 'Message' })
+  await input.fill('Unconfirmed original')
+  await input.press('Enter')
+  await emitSocket(page, 0, 'close')
+  await page.getByRole('button', { name: 'Reconnect' }).click()
+  await emitSocket(page, 1, 'open')
+  await page.getByRole('button', { name: 'Retry message 1', exact: true }).click()
+  await page.clock.fastForward(15100)
+  await expect(page.getByRole('status')).toHaveText('Disconnected')
+  const notice = page.locator('#retry-announcements > p')
+  await expect(notice).toHaveText(['Retry failed for message 1. The echo did not arrive before the connection ended.'], { timeout: 1200 })
+  await emitSocket(page, 1, 'message', 'Unconfirmed original')
+  await page.clock.fastForward(1000)
+  await expect(notice).toHaveCount(1)
+})

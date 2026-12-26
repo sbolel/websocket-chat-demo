@@ -2,17 +2,24 @@ import { retryStates } from './delivery.mjs'
 
 const maxEntries = 300
 const individualEchoLimit = 6
+const followThreshold = 24
 const retryLabels = {
   [retryStates.pending]: 'Retrying',
   [retryStates.succeeded]: 'Retry succeeded',
   [retryStates.sendFailed]: 'Retry failed. Try again.',
   [retryStates.interrupted]: 'Retry failed'
 }
+const retryDescriptions = {
+  [retryStates.succeeded]: message => `Retry succeeded for message ${message}.`,
+  [retryStates.sendFailed]: message => `Retry failed for message ${message}. The message could not be sent.`,
+  [retryStates.interrupted]: message => `Retry failed for message ${message}. The echo did not arrive before the connection ended.`
+}
 
 export function createTranscript ({ onRetry, onRender }) {
   const region = document.getElementById('transcript')
   const messages = document.getElementById('messages')
   const announcements = document.getElementById('echo-announcements')
+  const retryAnnouncements = document.getElementById('retry-announcements')
   const empty = document.getElementById('empty')
   const template = document.getElementById('message-template')
   const counters = {
@@ -25,15 +32,31 @@ export function createTranscript ({ onRetry, onRender }) {
   const retryEntries = new WeakMap()
   const retryRows = new Set()
   const incoming = []
+  const retryNotices = []
   const number = new Intl.NumberFormat(document.documentElement.lang)
   let revision = 0
   let overflow = 0
   let renderFrame
   let following = true
   let regionHeight = region.clientHeight
+  let followedTop = 0
 
   function isNearEnd () {
-    return region.scrollHeight - region.scrollTop - region.clientHeight <= 24
+    return region.scrollHeight - region.scrollTop - region.clientHeight <= followThreshold
+  }
+
+  function scrollToEnd () {
+    region.scrollTop = region.scrollHeight
+    followedTop = region.scrollTop
+  }
+
+  function accountForResize () {
+    // A reader can scroll up before the scroll event and resize observer run.
+    if (following && region.scrollTop + followThreshold < followedTop && !isNearEnd()) following = false
+  }
+
+  function focus () {
+    region.focus({ preventScroll: true })
   }
 
   function appendEntry (entry) {
@@ -58,6 +81,7 @@ export function createTranscript ({ onRetry, onRender }) {
     const height = region.clientHeight
     // A resize can create scrollable space before the observer updates it.
     if (height === regionHeight) following = isNearEnd()
+    else accountForResize()
     regionHeight = height
     const rendered = [...messages.children]
     const retained = new Set(entries.map(row => row.element))
@@ -70,7 +94,7 @@ export function createTranscript ({ onRetry, onRender }) {
     }
     for (const element of rendered) {
       if (retained.has(element)) continue
-      if (element.contains(document.activeElement)) region.focus({ preventScroll: true })
+      if (element.contains(document.activeElement)) focus()
       element.remove()
     }
     for (const entry of deliveryUpdates) renderDelivery(entry)
@@ -82,12 +106,13 @@ export function createTranscript ({ onRetry, onRender }) {
     }
     messages.append(additions)
     announceEchoes()
+    announceRetryResults()
     empty.hidden = entries.length > 0
     for (const direction of ['sent', 'received']) {
       const total = number.format(totals[direction])
       if (counters[direction].textContent !== total) counters[direction].textContent = total
     }
-    if (following) region.scrollTop = region.scrollHeight
+    if (following) scrollToEnd()
     else if (anchor) region.scrollTop += anchor.getBoundingClientRect().top - previousTop
     onRender()
   }
@@ -115,6 +140,18 @@ export function createTranscript ({ onRetry, onRender }) {
     overflow = 0
   }
 
+  function announceRetryResults () {
+    if (!retryNotices.length) return
+    const batch = document.createDocumentFragment()
+    for (const notice of retryNotices) {
+      const paragraph = document.createElement('p')
+      paragraph.textContent = notice
+      batch.append(paragraph)
+    }
+    retryAnnouncements.replaceChildren(batch)
+    retryNotices.length = 0
+  }
+
   function append (direction, { text, bytes }, isRetry = false) {
     const element = template.content.firstElementChild.cloneNode(true)
     element.classList.add(direction)
@@ -123,7 +160,8 @@ export function createTranscript ({ onRetry, onRender }) {
     const entry = { element, text, bytes, isRetry }
     if (direction === 'sent') {
       const retry = element.querySelector('.message-retry')
-      retry.setAttribute('aria-label', `Retry message ${number.format(totals.sent + 1)}`)
+      entry.messageNumber = totals.sent + 1
+      retry.setAttribute('aria-label', `Retry message ${number.format(entry.messageNumber)}`)
       entry.retryButton = retry
       if (!isRetry) retryEntries.set(retry, entry)
       setDelivery(entry, 'Pending')
@@ -158,6 +196,8 @@ export function createTranscript ({ onRetry, onRender }) {
     if (!entry) return
     entry.retryState = state
     if (state === retryStates.succeeded) retryRows.delete(entry)
+    const describe = retryDescriptions[state]
+    if (describe) retryNotices.push(describe(number.format(entry.messageNumber)))
     revision++
     deliveryUpdates.add(entry)
     scheduleRender()
@@ -172,7 +212,7 @@ export function createTranscript ({ onRetry, onRender }) {
     result.hidden = !entry.retryState
     result.textContent = retryLabels[entry.retryState] || ''
     const showRetry = !entry.isRetry && entry.delivery === 'Unconfirmed' && entry.retryState !== retryStates.succeeded
-    if (!showRetry && document.activeElement === retry) region.focus({ preventScroll: true })
+    if (!showRetry && document.activeElement === retry) focus()
     retry.hidden = !showRetry
     retry.setAttribute('aria-disabled', String(entry.retryState === retryStates.pending))
   }
@@ -184,11 +224,14 @@ export function createTranscript ({ onRetry, onRender }) {
     if (original) onRetry(original)
   })
   region.addEventListener('scroll', () => {
-    if (region.clientHeight === regionHeight) following = isNearEnd()
+    if (region.clientHeight !== regionHeight) return
+    following = isNearEnd()
+    if (following) followedTop = region.scrollTop
   })
   const resize = new ResizeObserver(() => {
+    accountForResize()
     regionHeight = region.clientHeight
-    if (following) region.scrollTop = region.scrollHeight
+    if (following) scrollToEnd()
   })
   resize.observe(region)
 
@@ -197,6 +240,7 @@ export function createTranscript ({ onRetry, onRender }) {
     reconnectSeparator,
     setDelivery,
     setRetryState,
+    focus,
     get retryRows () { return retryRows.values() },
     get retryRevision () { return revision }
   }

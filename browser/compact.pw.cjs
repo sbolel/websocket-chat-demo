@@ -62,6 +62,43 @@ test('preserves the compact disclosure preference across resize and connection l
   await expect(page.locator('#endpoint')).toBeHidden()
 })
 
+for (const [axis, compactSize, desktopSize] of [
+  ['width', { width: 680, height: 760 }, { width: 681, height: 760 }],
+  ['height', { width: 900, height: 560 }, { width: 900, height: 561 }]
+]) {
+  test(`retains focus crossing the compact ${axis} breakpoint in both directions`, async ({ page }) => {
+    await page.setViewportSize(compactSize)
+    await page.goto(app.url)
+    await emitSocket(page, 0, 'open')
+    const summary = page.getByText('Connection details', { exact: true })
+    await summary.focus()
+    await summary.press('Enter')
+    await expect(page.locator('#endpoint')).toBeVisible()
+    const transcript = page.getByRole('region', { name: 'Chat messages' })
+    await page.evaluate(() => {
+      const socket = globalThis.loopbackSockets[0]
+      for (let i = 0; i < 45; i++) socket.emit('message', 'A short row')
+    })
+    await expect(transcript.locator('.message')).toHaveCount(45)
+    await transcript.evaluate(region => { region.scrollTop = 100 })
+    await page.setViewportSize(desktopSize)
+    await expect(summary).toBeHidden()
+    await expect(transcript).toBeFocused({ timeout: 1200 })
+    expect(await transcript.evaluate(region => region.scrollTop)).toBe(100)
+
+    const input = page.getByRole('textbox', { name: 'Message' })
+    await input.focus()
+    await page.setViewportSize(compactSize)
+    await expect(summary).toBeVisible()
+    await expect(page.locator('#endpoint')).toBeVisible()
+    await expect(input).toBeFocused()
+    await transcript.focus()
+    await page.setViewportSize(desktopSize)
+    await expect(summary).toBeHidden()
+    await expect(transcript).toBeFocused()
+  })
+}
+
 test('keeps the composer reachable when the visible viewport shrinks', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(app.url)

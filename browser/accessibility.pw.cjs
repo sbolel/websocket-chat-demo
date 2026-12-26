@@ -99,3 +99,51 @@ test('distinguishes retry controls for identical messages in keyboard order', as
   await page.keyboard.press('Tab')
   await expect(page.getByRole('button', { name: 'Retry message 2', exact: true })).toBeFocused()
 })
+
+test('announces each terminal retry once independently of draft validation and rendering', async ({ page }) => {
+  const announcements = page.locator('#retry-announcements')
+  await expect(announcements).toHaveAttribute('aria-live', 'polite', { timeout: 1200 })
+  await announcements.evaluate(region => {
+    globalThis.retryNotices = []
+    const observer = new globalThis.MutationObserver(records => {
+      for (const record of records) {
+        for (const node of record.addedNodes) globalThis.retryNotices.push(node.textContent)
+      }
+    })
+    observer.observe(region, { childList: true })
+  })
+  const input = page.getByRole('textbox', { name: 'Message' })
+  for (let i = 0; i < 2; i++) {
+    await input.fill('Identical private text')
+    await input.press('Enter')
+  }
+  await emitSocket(page, 0, 'close')
+  await page.getByRole('button', { name: 'Reconnect' }).click()
+  await emitSocket(page, 1, 'open')
+  await input.fill('a'.repeat(16385))
+  await page.evaluate(() => { globalThis.loopbackSockets[1].throwOnSend = true })
+  const firstRetry = page.getByRole('button', { name: 'Retry message 1', exact: true })
+  const notices = () => page.evaluate(() => globalThis.retryNotices)
+  await firstRetry.click()
+  await expect.poll(notices).toHaveLength(1)
+  await firstRetry.click()
+  const failed = 'Retry failed for message 1. The message could not be sent.'
+  await expect.poll(notices).toEqual([failed, failed])
+  await expect(page.locator('#composer-error')).toContainText('16 KiB')
+  await expect(input).toHaveValue('a'.repeat(16385))
+
+  await page.evaluate(() => { globalThis.loopbackSockets[1].throwOnSend = false })
+  await page.getByRole('button', { name: 'Retry message 2', exact: true }).click()
+  await emitSocket(page, 1, 'message', 'Identical private text')
+  const results = [failed, failed, 'Retry succeeded for message 2.']
+  await expect.poll(notices).toEqual(results)
+  await expect(page.locator('#echo-announcements')).toHaveText('Server: Identical private text')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.evaluate(() => {
+    const socket = globalThis.loopbackSockets[1]
+    for (let i = 0; i < 320; i++) socket.emit('message', 'Prune the old rows ' + i)
+  })
+  await expect(firstRetry).toHaveCount(0)
+  await expect(page.locator('#messages > li')).toHaveCount(300)
+  await expect.poll(notices).toEqual(results)
+})

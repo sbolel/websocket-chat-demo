@@ -70,8 +70,10 @@ export function startChat () {
   })
 
   function updateDetails () {
-    detailsToggle.hidden = !compact.matches
-    details.open = !compact.matches || compactDetailsOpen
+    const desktop = !compact.matches
+    if (desktop && document.activeElement === detailsToggle) transcript.focus()
+    detailsToggle.hidden = desktop
+    details.open = desktop || compactDetailsOpen
   }
 
   function fitVisualViewport () {
