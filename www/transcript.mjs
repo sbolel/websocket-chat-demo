@@ -20,6 +20,9 @@ export function createTranscript ({ onRetry, onRender }) {
   const messages = document.getElementById('messages')
   const announcements = document.getElementById('echo-announcements')
   const retryAnnouncements = document.getElementById('retry-announcements')
+  const latestActions = document.getElementById('latest-actions')
+  const jumpToLatest = document.getElementById('jump-to-latest')
+  const unseenCount = document.getElementById('unseen-count')
   const empty = document.getElementById('empty')
   const template = document.getElementById('message-template')
   const counters = {
@@ -40,6 +43,8 @@ export function createTranscript ({ onRetry, onRender }) {
   let following = true
   let regionHeight = region.clientHeight
   let followedTop = 0
+  let unseen = 0
+  let newBubbles = 0
 
   function isNearEnd () {
     return region.scrollHeight - region.scrollTop - region.clientHeight <= followThreshold
@@ -57,6 +62,15 @@ export function createTranscript ({ onRetry, onRender }) {
 
   function focus () {
     region.focus({ preventScroll: true })
+  }
+
+  function setUnseen (count) {
+    if (unseen === count) return
+    unseen = count
+    if (!count && document.activeElement === jumpToLatest) focus()
+    latestActions.hidden = count === 0
+    const label = count === 1 ? 'new message' : 'new messages'
+    unseenCount.textContent = count ? `${number.format(count)} ${label}` : ''
   }
 
   function appendEntry (entry) {
@@ -112,8 +126,14 @@ export function createTranscript ({ onRetry, onRender }) {
       const total = number.format(totals[direction])
       if (counters[direction].textContent !== total) counters[direction].textContent = total
     }
-    if (following) scrollToEnd()
-    else if (anchor) region.scrollTop += anchor.getBoundingClientRect().top - previousTop
+    if (following) {
+      setUnseen(0)
+      scrollToEnd()
+    } else {
+      setUnseen(unseen + newBubbles)
+      if (anchor) region.scrollTop += anchor.getBoundingClientRect().top - previousTop
+    }
+    newBubbles = 0
     onRender()
   }
 
@@ -171,6 +191,7 @@ export function createTranscript ({ onRetry, onRender }) {
       overflow++
     }
     totals[direction]++
+    newBubbles++
     appendEntry(entry)
     return entry
   }
@@ -223,15 +244,27 @@ export function createTranscript ({ onRetry, onRender }) {
     const original = retryEntries.get(button)
     if (original) onRetry(original)
   })
+  jumpToLatest.addEventListener('click', () => {
+    following = true
+    setUnseen(0)
+    scrollToEnd()
+  })
   region.addEventListener('scroll', () => {
     if (region.clientHeight !== regionHeight) return
     following = isNearEnd()
-    if (following) followedTop = region.scrollTop
+    if (following) {
+      followedTop = region.scrollTop
+      setUnseen(0)
+    }
   })
   const resize = new ResizeObserver(() => {
     accountForResize()
     regionHeight = region.clientHeight
-    if (following) scrollToEnd()
+    if (following || (unseen && isNearEnd())) {
+      following = true
+      setUnseen(0)
+      scrollToEnd()
+    }
   })
   resize.observe(region)
 
