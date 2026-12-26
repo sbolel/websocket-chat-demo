@@ -1,17 +1,87 @@
 <!doctype html>
-<head>
-  <meta charset="utf-8">
-  <title>WebSocket</title>
-  <meta name="description" content="WebSocket Chat">
-  <meta name="author" content="Sinan Bolel">
-</head>
-<body>
-  <section>
-    <form>
-      <input type="text" autocomplete="off" name="q">
-      <button type="submit">Submit</button>
-    </form>
-  </section>
-  <script src="./index.js"></script>
-</body>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="A WebSocket echo chat demo">
+    <meta name="theme-color" content="#0b101c">
+    <title>Loopback · WebSocket Chat</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="./styles.css">
+    <script src="./loopback.js" defer></script>
+  </head>
+  <body>
+    <div class="app">
+      <header class="app-header">
+        <div class="brand">
+          <span class="mark brand-mark" aria-hidden="true">⇄</span>
+          <div>
+            <h1>Loopback</h1>
+            <p>WebSocket echo demo</p>
+          </div>
+        </div>
+        <div class="connection-controls">
+          <div class="connection-status" id="connection-status" data-state="connecting" role="status">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="connection-label">Connecting</span>
+          </div>
+          <button class="reconnect" id="reconnect" type="button" hidden>Reconnect</button>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <aside class="connection" aria-labelledby="connection-heading">
+          <h2 id="connection-heading">Connection</h2>
+          <dl class="session">
+            <div class="endpoint">
+              <dt>Endpoint</dt>
+              <dd><code id="endpoint"></code></dd>
+            </div>
+            <div class="counter">
+              <dt>Sent</dt>
+              <dd id="sent-count">0</dd>
+            </div>
+            <div class="counter">
+              <dt>Received</dt>
+              <dd id="received-count">0</dd>
+            </div>
+          </dl>
+        </aside>
+
+        <section class="chat" aria-labelledby="chat-heading">
+          <header class="chat-header">
+            <h2 id="chat-heading">Echo chat</h2>
+            <p>The server sends each message back to you.</p>
+          </header>
+
+          <div class="transcript" id="transcript" role="log" aria-label="Chat messages" tabindex="0">
+            <div class="empty" id="empty">
+              <span class="mark empty-mark" aria-hidden="true">⇄</span>
+              <p>No messages yet</p>
+            </div>
+            <ol class="messages" id="messages"></ol>
+          </div>
+
+          <form class="composer" id="composer">
+            <div class="composer-row">
+              <label class="sr-only" for="message">Message</label>
+              <input id="message" name="message" type="text" autocomplete="off" placeholder="Type a message…" aria-describedby="composer-hint" disabled>
+              <button class="send" id="send" type="submit" disabled>Send <span aria-hidden="true">→</span></button>
+            </div>
+            <p class="composer-hint" id="composer-hint">Enter to send</p>
+          </form>
+        </section>
+      </main>
+    </div>
+
+    <template id="message-template">
+      <li class="message">
+        <span class="mark message-mark" aria-hidden="true">⇄</span>
+        <div class="message-content">
+          <p class="message-author"></p>
+          <p class="message-bubble"></p>
+        </div>
+      </li>
+    </template>
+  </body>
 </html>

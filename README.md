@@ -14,6 +14,10 @@ Use [Node.js](https://nodejs.org/en/) 24.15 or later in the 24.x line, or Node.j
 
 `yarn test` - run lint and tests and report coverage
 
+`yarn playwright install chromium` - install Chromium for the browser suite
+
+`yarn test:browser` - run the browser suite against test-owned local servers
+
 `yarn lint` - check source style without editing files. Run `yarn lint:fix` to apply fixes.
 
 `yarn debug` - start server for development, and open client app in default browser
