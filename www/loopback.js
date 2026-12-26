@@ -6,10 +6,12 @@
   document,
   Intl,
   location,
+  matchMedia,
   requestAnimationFrame,
   ResizeObserver,
   setTimeout,
   TextEncoder,
+  visualViewport,
   WebSocket
 }) {
   const maxTextBytes = 16 * 1024
@@ -23,6 +25,9 @@
     pending: '100 messages are waiting for an echo. Wait for a reply or reconnect if the connection ends.'
   }
   const composer = document.getElementById('composer')
+  const app = document.querySelector('.app')
+  const details = document.getElementById('connection-details')
+  const detailsToggle = document.getElementById('connection-toggle')
   const input = document.getElementById('message')
   const send = document.getElementById('send')
   const reconnect = document.getElementById('reconnect')
@@ -62,6 +67,29 @@
   let sendFailure = ''
   let renderFrame
   let following = true
+  const compact = matchMedia('(max-width: 680px), (max-height: 560px)')
+  let compactDetailsOpen = false
+
+  function updateDetails () {
+    detailsToggle.hidden = !compact.matches
+    details.open = !compact.matches || compactDetailsOpen
+  }
+
+  detailsToggle.addEventListener('click', () => {
+    compactDetailsOpen = !details.open
+  })
+  compact.addEventListener('change', updateDetails)
+  updateDetails()
+
+  // Some mobile browsers shrink the visual viewport for the keyboard while
+  // keeping layout viewport units unchanged. Leave user zoom at its own scale.
+  visualViewport?.addEventListener('resize', () => {
+    const keyboard = visualViewport.scale === 1 &&
+      document.documentElement.clientHeight - visualViewport.height > 100
+    app.toggleAttribute('data-keyboard', keyboard)
+    if (keyboard) app.style.setProperty('--visible-height', `${Math.floor(visualViewport.height)}px`)
+    else app.style.removeProperty('--visible-height')
+  })
 
   function setConnection (state, detail) {
     const focused = document.activeElement

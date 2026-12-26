@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
     <meta name="description" content="A WebSocket echo chat demo">
     <meta name="theme-color" content="#0b101c">
     <title>Loopback · WebSocket Chat</title>
@@ -40,21 +40,24 @@
       <main class="workspace">
         <aside class="connection" aria-labelledby="connection-heading">
           <h2 id="connection-heading">Connection</h2>
-          <p class="session-caption">Page session totals</p>
-          <dl class="session">
-            <div class="endpoint">
-              <dt>Endpoint</dt>
-              <dd><code id="endpoint"></code></dd>
-            </div>
-            <div class="counter">
-              <dt>Sent</dt>
-              <dd id="sent-count">0</dd>
-            </div>
-            <div class="counter">
-              <dt>Received</dt>
-              <dd id="received-count">0</dd>
-            </div>
-          </dl>
+          <details id="connection-details" open>
+            <summary id="connection-toggle">Connection details</summary>
+            <p class="session-caption">Page session totals</p>
+            <dl class="session">
+              <div class="endpoint">
+                <dt>Endpoint</dt>
+                <dd><code id="endpoint"></code></dd>
+              </div>
+              <div class="counter">
+                <dt>Sent</dt>
+                <dd id="sent-count">0</dd>
+              </div>
+              <div class="counter">
+                <dt>Received</dt>
+                <dd id="received-count">0</dd>
+              </div>
+            </dl>
+          </details>
         </aside>
 
         <section class="chat" aria-labelledby="chat-heading">

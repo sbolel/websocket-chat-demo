@@ -67,15 +67,20 @@ button:not(:disabled) {
 }
 
 .app {
+  --inset: clamp(0.75rem, 3vw, 2.5rem);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   gap: clamp(1rem, 3vw, 2rem);
   width: min(100%, 76rem);
-  height: 100dvh;
-  min-height: 29rem;
+  height: var(--visible-height, 100dvh);
+  min-height: 20rem;
   max-height: 63rem;
   margin-inline: auto;
-  padding: clamp(0.75rem, 3vw, 2.5rem);
+  padding:
+    max(var(--inset), env(safe-area-inset-top))
+    max(var(--inset), env(safe-area-inset-right))
+    max(var(--inset), env(safe-area-inset-bottom))
+    max(var(--inset), env(safe-area-inset-left));
 }
 
 .app-header, .brand, .connection-controls {
@@ -197,6 +202,18 @@ button:not(:disabled) {
   font-weight: 650;
 }
 
+.connection summary {
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 650;
+  min-height: 1.5rem;
+  cursor: pointer;
+}
+
+.connection summary[hidden] {
+  display: none;
+}
+
 .session-caption {
   margin-top: 0.2rem;
   color: var(--muted);
@@ -239,7 +256,7 @@ button:not(:disabled) {
 .chat {
   --gutter: clamp(1rem, 3vw, 1.75rem);
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(3.25rem, 1fr) auto;
   min-width: 0;
   min-height: 0;
 }
@@ -471,7 +488,7 @@ button:not(:disabled) {
   }
 }
 
-@media (max-width: 680px) {
+@media (max-width: 680px), (max-height: 560px) {
   .workspace {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
@@ -486,7 +503,11 @@ button:not(:disabled) {
   }
 
   .connection h2 {
-    font-size: 0.875rem;
+    display: none;
+  }
+
+  .app:has(#connection-details[open]) {
+    min-height: 25rem;
   }
 
   .session {
@@ -511,9 +532,37 @@ button:not(:disabled) {
     max-width: 92%;
   }
 
+  .transcript {
+    overscroll-behavior: auto;
+  }
+
   .composer {
     padding-top: 0.5rem;
     padding-bottom: 0.75rem;
+  }
+}
+
+.app[data-keyboard] {
+  --inset: 0.5rem;
+  gap: 0.5rem;
+}
+
+@media (max-height: 560px) {
+  .app {
+    --inset: 0.5rem;
+    gap: 0.5rem;
+  }
+
+  .connection {
+    padding-block: 0.45rem;
+  }
+
+  .chat-header {
+    padding-block: 0.4rem;
+  }
+
+  .transcript {
+    padding-block: 0.5rem;
   }
 }
 
