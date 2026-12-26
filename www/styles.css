@@ -137,7 +137,7 @@ button:not(:disabled) {
   color: var(--online);
 }
 
-.connection-status[data-state="disconnected"] {
+.connection-status:is([data-state="lost"], [data-state="failed"], [data-state="local"], [data-state="unsupported"]) {
   color: var(--offline);
 }
 
@@ -152,8 +152,13 @@ button:not(:disabled) {
   color: var(--accent);
 }
 
-.reconnect:hover {
+.reconnect:hover:not([aria-disabled="true"]) {
   border-color: var(--accent);
+}
+
+.reconnect[aria-disabled="true"] {
+  opacity: 0.7;
+  cursor: default;
 }
 
 .workspace {
@@ -176,6 +181,12 @@ button:not(:disabled) {
 .connection h2 {
   font-size: 1rem;
   font-weight: 650;
+}
+
+.session-caption {
+  margin-top: 0.2rem;
+  color: var(--muted);
+  font-size: 0.75rem;
 }
 
 .session {
@@ -273,6 +284,20 @@ button:not(:disabled) {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.session-separator {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.session-separator::before, .session-separator::after {
+  flex: 1;
+  border-top: 1px solid var(--rule);
+  content: "";
 }
 
 .message {

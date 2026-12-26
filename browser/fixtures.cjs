@@ -14,4 +14,44 @@ async function startServer ({ port = 0, override } = {}) {
   return { server, url: `http://127.0.0.1:${server.address().port}/` }
 }
 
-module.exports = { startServer }
+async function installSocketFixture (page, failConstructor = false) {
+  await page.addInitScript(fail => {
+    globalThis.loopbackSockets = []
+    globalThis.WebSocket = class extends globalThis.EventTarget {
+      static OPEN = 1
+
+      constructor (url) {
+        super()
+        if (fail) throw new Error('Fixture constructor failure')
+        this.url = url
+        this.readyState = 0
+        this.sent = []
+        this.closeCalls = 0
+        globalThis.loopbackSockets.push(this)
+      }
+
+      send (text) {
+        this.sent.push(text)
+      }
+
+      close () {
+        this.closeCalls++
+        this.readyState = 3
+      }
+
+      emit (type, data) {
+        if (type === 'open') this.readyState = 1
+        if (type === 'close') this.readyState = 3
+        this.dispatchEvent(new globalThis.MessageEvent(type, { data }))
+      }
+    }
+  }, failConstructor)
+}
+
+function emitSocket (page, index, type, data) {
+  return page.evaluate(({ index, type, data }) => {
+    globalThis.loopbackSockets[index].emit(type, data)
+  }, { index, type, data })
+}
+
+module.exports = { emitSocket, installSocketFixture, startServer }

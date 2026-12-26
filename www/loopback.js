@@ -1,12 +1,13 @@
 /** @module ws/www/loopback */
 
-(function ({ document, location, WebSocket }) {
+(function ({ AbortController, clearTimeout, document, location, setTimeout, WebSocket }) {
   const composer = document.getElementById('composer')
   const input = document.getElementById('message')
   const send = document.getElementById('send')
   const reconnect = document.getElementById('reconnect')
   const status = document.getElementById('connection-status')
   const statusLabel = document.getElementById('connection-label')
+  const hint = document.getElementById('composer-hint')
   const transcript = document.getElementById('transcript')
   const messages = document.getElementById('messages')
   const empty = document.getElementById('empty')
@@ -16,51 +17,103 @@
     received: document.getElementById('received-count')
   }
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
-  const endpoint = `${protocol}//${location.host}`
-  document.getElementById('endpoint').textContent = endpoint
+  const served = ['http:', 'https:'].includes(location.protocol) && location.host
+  const endpoint = served ? `${protocol}//${location.host}` : ''
+  document.getElementById('endpoint').textContent = endpoint || 'Unavailable'
+  const states = {
+    connecting: ['Connecting', 'Waiting for the server.'],
+    connected: ['Connected', 'Enter to send'],
+    failed: ['Connection failed', 'Could not connect to the server. Try reconnecting.'],
+    reconnecting: ['Reconnecting', 'Waiting to reconnect.'],
+    lost: ['Disconnected', 'Reconnect to continue. Your draft is saved on this page.'],
+    local: ['Local server required', 'Run yarn start and open http://localhost:8000 in your browser.'],
+    unsupported: ['WebSocket unavailable', 'Open the demo in a browser with WebSocket support.']
+  }
 
-  let socket
+  let attempt
+  let hasConnected = false
 
-  function setConnection (state, label) {
+  function setConnection (state, detail) {
+    const focused = document.activeElement
+    const [label, instruction] = states[state]
+    const retrying = state === 'reconnecting'
     status.dataset.state = state
     statusLabel.textContent = label
+    hint.textContent = detail || instruction
     input.disabled = state !== 'connected'
     send.disabled = input.disabled
-    reconnect.hidden = state !== 'disconnected'
+    reconnect.hidden = !['failed', 'lost', 'reconnecting'].includes(state)
+    reconnect.setAttribute('aria-disabled', String(retrying))
+
+    if (state === 'connected' && focused === reconnect) input.focus()
+    if (!reconnect.hidden && (focused === input || focused === send)) reconnect.focus()
+  }
+
+  function appendEntry (entry, follow = false) {
+    const remainingScroll = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight
+    empty.hidden = true
+    messages.append(entry)
+    if (follow || remainingScroll <= 24) transcript.scrollTop = transcript.scrollHeight
   }
 
   function appendMessage (direction, text) {
-    const remainingScroll = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight
     const message = template.content.firstElementChild.cloneNode(true)
-
     message.classList.add(direction)
     message.querySelector('.message-author').textContent = direction === 'sent' ? 'You' : 'Server'
     message.querySelector('.message-bubble').textContent = text
-    empty.hidden = true
-    messages.append(message)
+    appendEntry(message, direction === 'sent')
     counters[direction].textContent = Number(counters[direction].textContent) + 1
-
-    if (direction === 'sent' || remainingScroll <= 24) transcript.scrollTop = transcript.scrollHeight
   }
 
-  function connect () {
-    setConnection('connecting', 'Connecting')
-    socket = new WebSocket(endpoint)
+  function connect (retry = false) {
+    if (attempt) return
+    setConnection(retry ? 'reconnecting' : 'connecting')
+    let socket
+    try {
+      socket = new WebSocket(endpoint)
+    } catch {
+      setConnection(hasConnected ? 'lost' : 'failed')
+      return
+    }
+    const current = { socket }
+    attempt = current
+    const listeners = new AbortController()
+    const options = { signal: listeners.signal }
+
+    function finish (detail) {
+      if (attempt !== current) return
+      attempt = undefined
+      clearTimeout(current.timeout)
+      listeners.abort()
+      if (socket.readyState < 2) socket.close()
+      setConnection(hasConnected ? 'lost' : 'failed', detail)
+    }
+
+    current.timeout = setTimeout(() => finish('The server did not respond within 10 seconds. Try reconnecting.'), 10000)
     socket.addEventListener('open', () => {
-      setConnection('connected', 'Connected')
-    })
-    socket.addEventListener('close', () => {
-      setConnection('disconnected', 'Disconnected')
-    })
+      if (attempt !== current) return
+      clearTimeout(current.timeout)
+      setConnection('connected')
+      if (hasConnected) {
+        const separator = document.createElement('li')
+        separator.className = 'session-separator'
+        separator.textContent = 'Reconnected'
+        appendEntry(separator)
+      }
+      hasConnected = true
+    }, { ...options, once: true })
+    socket.addEventListener('error', () => finish(), options)
+    socket.addEventListener('close', () => finish(), options)
     socket.addEventListener('message', ({ data }) => {
-      if (typeof data === 'string') appendMessage('received', data)
-    })
+      if (attempt === current && typeof data === 'string') appendMessage('received', data)
+    }, options)
   }
 
   composer.addEventListener('submit', event => {
     event.preventDefault()
     const message = input.value
-    if (!message.trim() || socket.readyState !== WebSocket.OPEN) return
+    const socket = attempt?.socket
+    if (!message.trim() || socket?.readyState !== WebSocket.OPEN) return
 
     socket.send(message)
     appendMessage('sent', message)
@@ -68,6 +121,8 @@
     input.focus()
   })
 
-  reconnect.addEventListener('click', connect)
-  connect()
+  reconnect.addEventListener('click', () => connect(true))
+  if (!endpoint) setConnection('local')
+  else if (!WebSocket) setConnection('unsupported')
+  else connect()
 })(window)
