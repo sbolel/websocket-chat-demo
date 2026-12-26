@@ -7,11 +7,11 @@ Demo WebSocket implementation for sending messages between server & client.
 
 ## Prerequisites
 
-This project depends on [Node.js](https://nodejs.org/en/), [npm](https://www.npmjs.com/), [Yarn](https://yarnpkg.com/)
+Use [Node.js](https://nodejs.org/en/) 24.15 or later in the 24.x line, or Node.js 26. The repository includes [Yarn](https://yarnpkg.com/) 4.19.0. Run it with `node .yarn/releases/yarn-4.19.0.cjs` if Yarn is unavailable on your PATH.
 
 ## Getting Started
 
-`yarn` - install dependencies
+`yarn install --immutable` - install dependencies
 
 `yarn test` - run linter, unit tests, and report coverage
 
