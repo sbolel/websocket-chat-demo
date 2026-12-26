@@ -77,7 +77,7 @@
           <form class="composer" id="composer">
             <div class="composer-row">
               <label class="sr-only" for="message">Message</label>
-              <input id="message" name="message" type="text" dir="auto" autocomplete="off" placeholder="Type a message…" aria-describedby="composer-hint" disabled>
+              <input id="message" name="message" type="text" dir="auto" autocomplete="off" placeholder="Type a message…" aria-describedby="composer-hint composer-error" disabled>
               <button class="send" id="send" type="submit" disabled>Send <svg class="icon" aria-hidden="true"><use href="#send-icon"/></svg></button>
             </div>
             <p class="composer-hint" id="composer-hint">Enter to send</p>
@@ -97,6 +97,7 @@
           <p class="message-bubble" dir="auto"></p>
           <div class="delivery" hidden>
             <span class="delivery-label"></span>
+            <span class="retry-result" hidden></span>
             <button class="message-retry" type="button" hidden>Retry</button>
           </div>
         </div>

@@ -7,6 +7,7 @@
   Intl,
   location,
   matchMedia,
+  performance,
   requestAnimationFrame,
   ResizeObserver,
   setTimeout,
@@ -18,11 +19,12 @@
   const maxBufferedBytes = 64 * 1024
   const maxPending = 100
   const maxEntries = 300
+  const echoTimeout = 15000
   const utf8 = new TextEncoder()
   const warnings = {
     size: 'Messages can be at most 16 KiB of UTF-8 text.',
     buffer: 'The send buffer is full. Sending resumes when it drains.',
-    pending: '100 messages are waiting for an echo. Wait for a reply or reconnect if the connection ends.'
+    pending: '100 messages are waiting for an echo. A stalled connection closes after 15 seconds.'
   }
   const composer = document.getElementById('composer')
   const app = document.querySelector('.app')
@@ -47,6 +49,7 @@
   const totals = { sent: 0, received: 0 }
   const entries = []
   const deliveryUpdates = new Set()
+  const retryEntries = new WeakMap()
   const formatTotal = new Intl.NumberFormat(document.documentElement.lang)
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
   const served = ['http:', 'https:'].includes(location.protocol) && location.host
@@ -119,7 +122,7 @@
     if (entries.length > maxEntries) {
       // At most maxPending entries can still match an echo. Prune the oldest
       // settled entry, including old unconfirmed messages and their retries.
-      const oldestSettled = entries.findIndex(row => row.delivery !== 'Pending')
+      const oldestSettled = entries.findIndex(row => row.delivery !== 'Pending' && row.retryResult !== 'Retrying')
       const [removed] = entries.splice(oldestSettled, 1)
       deliveryUpdates.delete(removed)
     }
@@ -186,7 +189,10 @@
     message.querySelector('.message-author').textContent = direction === 'sent' ? 'You' : 'Server'
     message.querySelector('.message-bubble').textContent = text
     const entry = { element: message, direction, text }
-    if (direction === 'sent') setDelivery(entry, 'Pending')
+    if (direction === 'sent') {
+      retryEntries.set(message.querySelector('.message-retry'), entry)
+      setDelivery(entry, 'Pending')
+    }
     totals[direction]++
     appendEntry(entry)
     return entry
@@ -198,12 +204,25 @@
     scheduleRender()
   }
 
+  function setRetryResult (entry, result) {
+    if (!entry) return
+    entry.retryResult = result
+    deliveryUpdates.add(entry)
+    scheduleRender()
+  }
+
   function renderDelivery (entry) {
     const delivery = entry.element.querySelector('.delivery')
     delivery.hidden = false
     delivery.querySelector('.delivery-label').textContent = entry.delivery
     const retry = delivery.querySelector('.message-retry')
-    retry.hidden = entry.delivery !== 'Unconfirmed'
+    const result = delivery.querySelector('.retry-result')
+    result.hidden = !entry.retryResult
+    result.textContent = entry.retryResult || ''
+    const showRetry = entry.delivery === 'Unconfirmed' && entry.retryResult !== 'Retry succeeded'
+    if (!showRetry && document.activeElement === retry) transcript.focus({ preventScroll: true })
+    retry.hidden = !showRetry
+    retry.setAttribute('aria-disabled', String(entry.retryResult === 'Retrying'))
     retry.disabled = sendBlock(entry.text) !== null
   }
 
@@ -232,7 +251,7 @@
       button.disabled = block !== null
       if (block === 'buffer' || block === 'pending') retryBlock = block
     }
-    const feedback = warnings[draftBlock] || warnings[retryBlock] || sendFailure
+    const feedback = warnings[draftBlock] || sendFailure
     if (error.textContent !== feedback) error.textContent = feedback
 
     if (!attempt) return
@@ -248,7 +267,8 @@
     }
   }
 
-  function sendMessage (text) {
+  function sendMessage (text, original) {
+    if (original && ['Retrying', 'Retry succeeded'].includes(original.retryResult)) return false
     if (sendBlock(text) !== null) {
       updateSend()
       return false
@@ -256,13 +276,26 @@
     try {
       attempt.socket.send(text)
     } catch {
-      sendFailure = 'Message could not be sent. Try again.'
+      if (original) setRetryResult(original, 'Retry failed. Try again.')
+      else sendFailure = 'Message could not be sent. Try again.'
       updateSend()
       return false
     }
-    sendFailure = ''
-    attempt.pending.push({ text, entry: appendMessage('sent', text) })
+    if (!original) sendFailure = ''
+    setRetryResult(original, 'Retrying')
+    attempt.pending.push({ text, entry: appendMessage('sent', text), original, sentAt: performance.now() })
+    if (attempt.pending.length === 1) scheduleEchoDeadline(attempt)
     return true
+  }
+
+  function scheduleEchoDeadline (current) {
+    clearTimeout(current.echoTimer)
+    const [next] = current.pending
+    if (!next) return
+    const remaining = Math.max(0, echoTimeout - (performance.now() - next.sentAt))
+    current.echoTimer = setTimeout(() => {
+      current.finish('No echo arrived within 15 seconds. Reconnect to continue.')
+    }, remaining)
   }
 
   function connect (retry = false) {
@@ -275,7 +308,7 @@
       setConnection(hasConnected ? 'lost' : 'failed')
       return
     }
-    const current = { socket, pending: [] }
+    const current = { socket, pending: [], finish }
     attempt = current
     const listeners = new AbortController()
     const options = { signal: listeners.signal }
@@ -284,10 +317,14 @@
       if (attempt !== current) return
       attempt = undefined
       clearTimeout(current.timeout)
+      clearTimeout(current.echoTimer)
       clearTimeout(current.queueCheck)
       listeners.abort()
       if (socket.readyState < 2) socket.close()
-      for (const { entry } of current.pending) setDelivery(entry, 'Unconfirmed')
+      for (const { entry, original } of current.pending) {
+        setDelivery(entry, 'Unconfirmed')
+        setRetryResult(original, 'Retry failed')
+      }
       current.pending.length = 0
       setConnection(hasConnected ? 'lost' : 'failed', detail)
     }
@@ -318,6 +355,8 @@
       }
       current.pending.shift()
       setDelivery(next.entry, 'Echoed')
+      setRetryResult(next.original, 'Retry succeeded')
+      scheduleEchoDeadline(current)
       updateSend()
     }, options)
   }
@@ -338,7 +377,8 @@
   messages.addEventListener('click', event => {
     const retry = event.target.closest('.message-retry')
     if (!retry || retry.hidden || retry.disabled) return
-    if (sendMessage(retryText(retry))) updateSend()
+    const original = retryEntries.get(retry)
+    if (original && sendMessage(original.text, original)) updateSend()
   })
 
   reconnect.addEventListener('click', () => connect(true))

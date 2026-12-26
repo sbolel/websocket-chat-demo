@@ -67,3 +67,23 @@ test('stops accepting pending attempts until an echo frees space', async ({ page
   await emitSocket(page, 0, 'message', 'queued 0')
   await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled()
 })
+
+test('releases all pending slots when a silent socket expires', async ({ page }) => {
+  await page.clock.install()
+  await page.reload()
+  await emitSocket(page, 0, 'open')
+  await page.evaluate(() => {
+    const doc = globalThis.document
+    const input = doc.getElementById('message')
+    for (let i = 0; i < 100; i++) {
+      input.value = 'silent ' + i
+      doc.getElementById('composer').requestSubmit()
+    }
+    input.value = 'saved draft'
+  })
+  await page.clock.fastForward(15100)
+  await expect(page.getByRole('status')).toHaveText('Disconnected', { timeout: 1200 })
+  await expect(page.locator('.delivery-label').getByText('Unconfirmed', { exact: true })).toHaveCount(100)
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('saved draft')
+  expect(await page.evaluate(() => globalThis.loopbackSockets[0].closeCalls)).toBe(1)
+})
