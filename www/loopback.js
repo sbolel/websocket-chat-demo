@@ -1,6 +1,15 @@
 /** @module ws/www/loopback */
 
-(function ({ AbortController, clearTimeout, document, Intl, location, setTimeout, WebSocket }) {
+(function ({ AbortController, clearTimeout, document, Intl, location, setTimeout, TextEncoder, WebSocket }) {
+  const maxTextBytes = 16 * 1024
+  const maxBufferedBytes = 64 * 1024
+  const maxPending = 100
+  const utf8 = new TextEncoder()
+  const warnings = {
+    size: 'Messages can be at most 16 KiB of UTF-8 text.',
+    buffer: 'The send buffer is full. Sending resumes when it drains.',
+    pending: '100 messages are waiting for an echo. Wait for a reply or reconnect if the connection ends.'
+  }
   const composer = document.getElementById('composer')
   const input = document.getElementById('message')
   const send = document.getElementById('send')
@@ -35,6 +44,7 @@
 
   let attempt
   let hasConnected = false
+  let sendFailure = ''
 
   function setConnection (state, detail) {
     const focused = document.activeElement
@@ -43,12 +53,9 @@
     status.dataset.state = state
     statusLabel.textContent = label
     hint.textContent = detail || instruction
-    error.textContent = ''
+    sendFailure = ''
     input.disabled = state !== 'connected'
     updateSend()
-    for (const button of messages.querySelectorAll('.message-retry:not([hidden])')) {
-      button.disabled = input.disabled
-    }
     reconnect.hidden = !['failed', 'lost', 'reconnecting'].includes(state)
     reconnect.setAttribute('aria-disabled', String(retrying))
 
@@ -83,23 +90,58 @@
     retry.hidden = label !== 'Unconfirmed'
   }
 
-  function canSend (text) {
-    return Boolean(text.trim() && attempt && attempt.socket.readyState === WebSocket.OPEN)
+  function sendBlock (text) {
+    if (!attempt || attempt.socket.readyState !== WebSocket.OPEN) return 'disconnected'
+    if (!text.trim()) return 'empty'
+    const bytes = utf8.encode(text).byteLength
+    if (bytes > maxTextBytes) return 'size'
+    if (attempt.pending.length >= maxPending) return 'pending'
+    if (attempt.socket.bufferedAmount + bytes > maxBufferedBytes) return 'buffer'
+    return null
+  }
+
+  function retryText (button) {
+    return button.closest('.message').querySelector('.message-bubble').textContent
   }
 
   function updateSend () {
-    send.disabled = !canSend(input.value)
+    const draftBlock = sendBlock(input.value)
+    let retryBlock
+    send.disabled = draftBlock !== null
+    for (const button of messages.querySelectorAll('.message-retry:not([hidden])')) {
+      const block = sendBlock(retryText(button))
+      button.disabled = block !== null
+      if (block === 'buffer' || block === 'pending') retryBlock = block
+    }
+    const feedback = warnings[draftBlock] || warnings[retryBlock] || sendFailure
+    if (error.textContent !== feedback) error.textContent = feedback
+
+    if (!attempt) return
+    if (draftBlock === 'buffer' || retryBlock === 'buffer') {
+      const current = attempt
+      current.queueCheck ??= setTimeout(() => {
+        current.queueCheck = undefined
+        if (attempt === current) updateSend()
+      }, 100)
+    } else {
+      clearTimeout(attempt.queueCheck)
+      attempt.queueCheck = undefined
+    }
   }
 
   function sendMessage (text) {
-    if (!canSend(text)) return false
+    if (sendBlock(text) !== null) {
+      updateSend()
+      return false
+    }
     try {
       attempt.socket.send(text)
     } catch {
-      error.textContent = 'Message could not be sent. Try again.'
+      sendFailure = 'Message could not be sent. Try again.'
+      updateSend()
       return false
     }
-    error.textContent = ''
+    sendFailure = ''
     attempt.pending.push({ text, entry: appendMessage('sent', text) })
     return true
   }
@@ -123,6 +165,7 @@
       if (attempt !== current) return
       attempt = undefined
       clearTimeout(current.timeout)
+      clearTimeout(current.queueCheck)
       listeners.abort()
       if (socket.readyState < 2) socket.close()
       for (const { entry } of current.pending) setDelivery(entry, 'Unconfirmed')
@@ -156,6 +199,7 @@
       }
       current.pending.shift()
       setDelivery(next.entry, 'Echoed')
+      updateSend()
     }, options)
   }
 
@@ -168,15 +212,14 @@
   })
 
   input.addEventListener('input', () => {
-    error.textContent = ''
+    sendFailure = ''
     updateSend()
   })
 
   messages.addEventListener('click', event => {
     const retry = event.target.closest('.message-retry')
     if (!retry || retry.hidden || retry.disabled) return
-    const bubble = retry.closest('.message').querySelector('.message-bubble')
-    sendMessage(bubble.textContent)
+    if (sendMessage(retryText(retry))) updateSend()
   })
 
   reconnect.addEventListener('click', () => connect(true))

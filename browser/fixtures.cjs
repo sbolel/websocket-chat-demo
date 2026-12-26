@@ -26,6 +26,7 @@ async function installSocketFixture (page, failConstructor = false) {
         this.url = url
         this.readyState = 0
         this.sent = []
+        this.bufferedAmount = 0
         this.closeCalls = 0
         globalThis.loopbackSockets.push(this)
       }

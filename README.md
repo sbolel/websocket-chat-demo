@@ -24,6 +24,18 @@ Use [Node.js](https://nodejs.org/en/) 24.15 or later in the 24.x line, or Node.j
 
 `yarn start` - start server for production
 
+## Message limits
+
+The chat composer accepts up to 16 KiB of UTF-8 text per message. It pauses
+sending when the next message would take the WebSocket's outbound buffer
+over 64 KiB or when 100 sends are waiting for echoes. The draft stays in
+the composer while sending is paused.
+
+Both server listeners accept text and binary messages up to 1 MiB and
+echo supported frames unchanged. Oversize messages close the socket with
+WebSocket code 1009. Server logs include frame types, byte counts, and
+close and error codes.
+
 ## Dependency resolutions
 
 Jest’s coverage and reporting tools and nodemon still declare affected `glob` or `minimatch` ranges. Yarn resolves only those ranges to patched versions. Remove each resolution when its parent accepts a patched release, then rerun Jest coverage and the debug restart check.
