@@ -1,22 +1,22 @@
 /* eslint-env jest */
+const { once } = require('events')
 const request = require('supertest')
-const server = require('../bin/server')
-const { wss } = server
+const createServer = require('../lib/server')
 
-let agent
+let server
 
-beforeAll(() => {
-  agent = request.agent(server)
+beforeEach(async () => {
+  server = createServer({ websocketPort: 0 })
+  await once(server.listen(0), 'listening')
 })
 
-afterAll((done) => {
-  wss.close()
-  return server && server.close(done)
+afterEach(async () => {
+  await server.stop()
 })
 
-test('server', async () => {
-  await agent
-    .get('/')
-    .expect('Content-Type', /html/)
-    .expect(200)
+test.each([
+  ['/', /html/],
+  ['/index.js', /javascript/]
+])('serves %s', async (path, type) => {
+  await request(server).get(path).expect('Content-Type', type).expect(200)
 })
