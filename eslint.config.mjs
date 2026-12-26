@@ -259,5 +259,9 @@ export default [
   {
     files: ['www/**/*.js'],
     languageOptions: { sourceType: 'script', globals: globals.browser }
+  },
+  {
+    files: ['www/**/*.mjs'],
+    languageOptions: { globals: globals.browser }
   }
 ]

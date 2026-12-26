@@ -50,7 +50,8 @@ async function installSocketFixture (page, failConstructor = false) {
   }, failConstructor)
 }
 
-function emitSocket (page, index, type, data) {
+async function emitSocket (page, index, type, data) {
+  await page.waitForFunction(index => Boolean(globalThis.loopbackSockets?.[index]), index)
   return page.evaluate(({ index, type, data }) => {
     globalThis.loopbackSockets[index].emit(type, data)
   }, { index, type, data })

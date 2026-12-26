@@ -44,3 +44,15 @@ test.each(['/', '/index.html', '/index.js', '/loopback.js', '/styles.css'])(
     await request(server).get(path).set('If-None-Match', response.headers.etag).expect(304)
   }
 )
+
+test.each(['/chat.mjs', '/connection.mjs', '/delivery.mjs', '/transcript.mjs'])(
+  'serves browser module %s with JavaScript MIME and revalidation',
+  async path => {
+    const response = await request(server).get(path).expect(200)
+      .expect('Content-Type', /javascript/)
+      .expect('Cache-Control', 'no-cache')
+    expect(response.headers.etag).toBeDefined()
+    await request(server).head(path).expect(200).expect('Content-Type', /javascript/)
+    await request(server).get(path).set('If-None-Match', response.headers.etag).expect(304)
+  }
+)

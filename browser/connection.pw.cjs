@@ -14,23 +14,38 @@ test.afterEach(async () => {
 })
 
 test('explains direct file opens without constructing a socket', async ({ page }) => {
+  const moduleRequests = []
+  page.on('request', request => {
+    if (request.url().endsWith('.mjs')) moduleRequests.push(request.url())
+  })
   await installSocketFixture(page)
   await page.goto(pathToFileURL(resolve('www/index.html')).href)
   await expect(page.getByRole('status')).toHaveText('Local server required', { timeout: 1500 })
   await expect(page.getByText(/yarn start/)).toBeVisible()
   expect(await page.evaluate(() => globalThis.loopbackSockets.length)).toBe(0)
+  expect(moduleRequests).toEqual([])
+})
+
+test('reports a failed module startup with a visible recovery instruction', async ({ page }) => {
+  await page.route('**/chat.mjs', route => route.fulfill({ status: 503 }))
+  await page.goto(app.url)
+  await expect(page.getByRole('status')).toHaveText('Chat could not load', { timeout: 1200 })
+  await expect(page.getByText('Reload the page to try again.')).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeDisabled()
 })
 
 test('derives a secure socket URL from an HTTPS origin with a custom port', async ({ page }) => {
   await installSocketFixture(page)
-  const assets = new Map([['/', 'index.html'], ['/styles.css', 'styles.css'], ['/loopback.js', 'loopback.js']])
+  const names = ['styles.css', 'loopback.js', 'chat.mjs', 'connection.mjs', 'delivery.mjs', 'transcript.mjs']
+  const assets = new Map(names.map(name => ['/' + name, name]))
+  assets.set('/', 'index.html')
   await page.route('https://loopback.test:8123/**', route => {
     const asset = assets.get(new URL(route.request().url()).pathname)
     return asset ? route.fulfill({ path: resolve('www', asset) }) : route.fulfill({ status: 404 })
   })
   await page.goto('https://loopback.test:8123/')
-  expect(await page.evaluate(() => globalThis.loopbackSockets[0].url)).toBe('wss://loopback.test:8123')
   await expect(page.locator('#endpoint')).toHaveText('wss://loopback.test:8123')
+  expect(await page.evaluate(() => globalThis.loopbackSockets[0].url)).toBe('wss://loopback.test:8123')
 })
 
 test('offers retry after a constructor error', async ({ page }) => {
@@ -45,6 +60,7 @@ test('bounds handshakes, ignores stale events and only keeps one retry', async (
   await page.clock.install()
   await installSocketFixture(page)
   await page.goto(app.url)
+  await page.waitForFunction(() => globalThis.loopbackSockets.length === 1)
   await page.clock.fastForward(10050)
   const status = page.getByRole('status')
   await expect(status).toHaveText('Connection failed', { timeout: 1500 })
