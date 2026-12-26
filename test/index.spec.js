@@ -1,4 +1,3 @@
-/* eslint-env jest */
 const { once } = require('events')
 const request = require('supertest')
 const createServer = require('../lib/server')

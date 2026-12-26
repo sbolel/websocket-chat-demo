@@ -1,4 +1,3 @@
-/* eslint-env jest */
 const { once } = require('events')
 const WebSocket = require('ws')
 const createServer = require('../lib/server')
