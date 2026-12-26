@@ -235,6 +235,51 @@ test('delivery transitions use retry state independently of the displayed copy',
   })
 })
 
+test('uses stable delivery states and renders their labels at the transcript boundary', async ({ page }) => {
+  await page.route('**/loopback.js', route => route.fulfill({ contentType: 'text/javascript', body: '' }))
+  await page.reload()
+  const result = await page.evaluate(async () => {
+    const origin = globalThis.location.origin
+    const { createDelivery, deliveryStates, measureMessage } = await import(origin + '/delivery.mjs')
+    const { createTranscript } = await import(origin + '/transcript.mjs')
+    const transcript = createTranscript({ onRetry: () => {}, onRender: () => {} })
+    const sent = []
+    const socket = {
+      readyState: globalThis.WebSocket.OPEN,
+      bufferedAmount: 0,
+      send () {}
+    }
+    const delivery = createDelivery({
+      getSocket: () => socket,
+      disconnect: () => {},
+      append (direction, payload, isRetry) {
+        const entry = transcript.append(direction, payload, isRetry)
+        if (direction === 'sent') sent.push(entry)
+        return entry
+      },
+      setDelivery: transcript.setDelivery,
+      setRetryState: transcript.setRetryState,
+      onBufferChange: () => {}
+    })
+    const payload = measureMessage('Identical delivery')
+    delivery.send(payload)
+    delivery.send(payload)
+    await new Promise(resolve => globalThis.requestAnimationFrame(resolve))
+    const pending = sent.map(entry => entry.deliveryState ?? null)
+    for (const entry of sent) entry.element.querySelector('.delivery-label').textContent = 'Translated pending'
+    delivery.receive(payload.text)
+    delivery.close()
+    return { states: deliveryStates ?? null, pending, settled: sent.map(entry => entry.deliveryState ?? null) }
+  })
+  expect(result).toEqual({
+    states: { pending: 'pending', echoed: 'echoed', unconfirmed: 'unconfirmed' },
+    pending: ['pending', 'pending'],
+    settled: ['echoed', 'unconfirmed']
+  })
+  await expect(page.locator('.sent .delivery-label')).toHaveText(['Echoed', 'Unconfirmed'])
+  await expect(page.getByRole('button', { name: 'Retry message 2', exact: true })).toBeVisible()
+})
+
 test('announces an interrupted retry when its echo times out', async ({ page }) => {
   await page.clock.install()
   await page.reload()

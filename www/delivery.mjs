@@ -4,6 +4,12 @@ const maxPending = 100
 const echoTimeout = 15000
 const utf8 = new TextEncoder()
 
+export const deliveryStates = Object.freeze({
+  pending: 'pending',
+  echoed: 'echoed',
+  unconfirmed: 'unconfirmed'
+})
+
 export const retryStates = Object.freeze({
   pending: 'pending',
   succeeded: 'succeeded',
@@ -73,7 +79,7 @@ export function createDelivery ({
       return
     }
     pending.shift()
-    setDelivery(next.entry, 'Echoed')
+    setDelivery(next.entry, deliveryStates.echoed)
     setRetryState(next.original, retryStates.succeeded)
     scheduleEchoDeadline()
   }
@@ -97,7 +103,7 @@ export function createDelivery ({
     echoTimer = undefined
     bufferTimer = undefined
     for (const { entry, original } of pending) {
-      setDelivery(entry, 'Unconfirmed')
+      setDelivery(entry, deliveryStates.unconfirmed)
       setRetryState(original, retryStates.interrupted)
     }
     pending.length = 0

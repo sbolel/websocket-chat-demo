@@ -1,8 +1,13 @@
-import { retryStates } from './delivery.mjs'
+import { deliveryStates, retryStates } from './delivery.mjs'
 
 const maxEntries = 300
 const individualEchoLimit = 6
 const followThreshold = 24
+const deliveryLabels = {
+  [deliveryStates.pending]: 'Pending',
+  [deliveryStates.echoed]: 'Echoed',
+  [deliveryStates.unconfirmed]: 'Unconfirmed'
+}
 const retryLabels = {
   [retryStates.pending]: 'Retrying',
   [retryStates.succeeded]: 'Retry succeeded',
@@ -86,7 +91,8 @@ export function createTranscript ({ onRetry, onRender }) {
     entries.push(entry)
     if (entries.length > maxEntries) {
       // Preserve pending sends and any original rows linked to their retries.
-      const oldestSettled = entries.findIndex(row => row.delivery !== 'Pending' && row.retryState !== retryStates.pending)
+      const oldestSettled = entries.findIndex(row =>
+        row.deliveryState !== deliveryStates.pending && row.retryState !== retryStates.pending)
       const [removed] = entries.splice(oldestSettled, 1)
       deliveryUpdates.delete(removed)
       if (removed.retryButton) retryEntries.delete(removed.retryButton)
@@ -197,7 +203,7 @@ export function createTranscript ({ onRetry, onRender }) {
       retry.setAttribute('aria-label', `Retry message ${number.format(entry.messageNumber)}`)
       entry.retryButton = retry
       if (!isRetry) retryEntries.set(retry, entry)
-      setDelivery(entry, 'Pending')
+      setDelivery(entry, deliveryStates.pending)
     } else if (incoming.length < individualEchoLimit) {
       incoming.push(text)
     } else {
@@ -216,9 +222,9 @@ export function createTranscript ({ onRetry, onRender }) {
     appendEntry({ element })
   }
 
-  function setDelivery (entry, label) {
-    entry.delivery = label
-    if (label === 'Unconfirmed' && !entry.isRetry) {
+  function setDelivery (entry, state) {
+    entry.deliveryState = state
+    if (state === deliveryStates.unconfirmed && !entry.isRetry) {
       retryRows.add(entry)
       revision++
     }
@@ -240,12 +246,12 @@ export function createTranscript ({ onRetry, onRender }) {
   function renderDelivery (entry) {
     const delivery = entry.element.querySelector('.delivery')
     delivery.hidden = false
-    delivery.querySelector('.delivery-label').textContent = entry.delivery
+    delivery.querySelector('.delivery-label').textContent = deliveryLabels[entry.deliveryState]
     const retry = entry.retryButton
     const result = delivery.querySelector('.retry-result')
     result.hidden = !entry.retryState
     result.textContent = retryLabels[entry.retryState] || ''
-    const showRetry = !entry.isRetry && entry.delivery === 'Unconfirmed' && entry.retryState !== retryStates.succeeded
+    const showRetry = !entry.isRetry && entry.deliveryState === deliveryStates.unconfirmed && entry.retryState !== retryStates.succeeded
     if (!showRetry && document.activeElement === retry) focus()
     retry.hidden = !showRetry
     retry.setAttribute('aria-disabled', String(entry.retryState === retryStates.pending))
