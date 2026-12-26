@@ -14,12 +14,12 @@ test.afterEach(async () => {
   await app.server.stop()
 })
 
-function sendBurst (page, start, count, echo = true) {
-  return page.evaluate(async ({ start, count, echo }) => {
+function sendBurst (page, start, count, echo = true, socketIndex = 0) {
+  return page.evaluate(async ({ start, count, echo, socketIndex }) => {
     const doc = globalThis.document
     const input = doc.getElementById('message')
     const form = doc.getElementById('composer')
-    const socket = globalThis.loopbackSockets[0]
+    const socket = globalThis.loopbackSockets[socketIndex]
     for (let i = start; i < start + count; i++) {
       input.value = 'Burst ' + i
       input.dispatchEvent(new globalThis.Event('input', { bubbles: true }))
@@ -27,7 +27,7 @@ function sendBurst (page, start, count, echo = true) {
       if (echo) socket.emit('message', 'Burst ' + i)
     }
     await new Promise(resolve => globalThis.requestAnimationFrame(resolve))
-  }, { start, count, echo })
+  }, { start, count, echo, socketIndex })
 }
 
 test('keeps the latest 300 entries and cumulative totals after 1,000 round trips', async ({ page, context }) => {
@@ -82,6 +82,43 @@ test('reserves room for pending rows and can retry retained unconfirmed rows', a
   await emitSocket(page, 1, 'message', 'Burst 148')
   await expect(page.locator('.sent .delivery-label').last()).toHaveText('Echoed')
   await expect(page.locator('#messages > li')).toHaveCount(300)
+})
+
+test('retains the original at the history limit until its retry settles', async ({ page }) => {
+  const input = page.getByRole('textbox', { name: 'Message' })
+  await input.fill('Retry this original')
+  await input.press('Enter')
+  await emitSocket(page, 0, 'close')
+  await page.getByRole('button', { name: 'Reconnect' }).click()
+  await emitSocket(page, 1, 'open')
+  await sendBurst(page, 0, 148, true, 1)
+  await input.fill('Unrelated draft')
+  const retry = page.getByRole('button', { name: 'Retry message 1', exact: true })
+  const original = page.locator('.sent').filter({ hasText: 'Retry this original' }).first()
+  await retry.click()
+  await expect(original.locator('.retry-result')).toHaveText('Retrying')
+  await original.locator('.retry-result').evaluate(result => { result.textContent = 'Localized pending text' })
+  await retry.evaluate(button => button.click())
+  await input.evaluate(element => {
+    const saved = element.value
+    for (const text of ['Another pending send', 'One more pending send']) {
+      element.value = text
+      element.form.requestSubmit()
+    }
+    element.value = saved
+    element.dispatchEvent(new globalThis.Event('input', { bubbles: true }))
+  })
+  await expect(page.locator('#messages > li')).toHaveCount(300)
+  await expect(original.locator('.delivery-label')).toHaveText('Unconfirmed')
+  await retry.focus()
+  await emitSocket(page, 1, 'message', 'Retry this original')
+  await expect(original.locator('.delivery-label')).toHaveText('Unconfirmed')
+  await expect(original.locator('.retry-result')).toHaveText('Retry succeeded')
+  await expect(retry).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Chat messages' })).toBeFocused()
+  await expect(input).toHaveValue('Unrelated draft')
+  await expect(page.locator('#messages > li')).toHaveCount(300)
+  expect(await page.evaluate(() => globalThis.loopbackSockets[1].sent.filter(text => text === 'Retry this original'))).toEqual(['Retry this original'])
 })
 
 test('keeps the latest echo visible after a live round-trip burst', async ({ browser }) => {

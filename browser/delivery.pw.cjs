@@ -187,3 +187,50 @@ test('links one concurrent retry with its original and keeps distinct draft and 
   await expect(original.locator('.delivery-label')).toHaveText('Unconfirmed')
   await expect(original.getByRole('button')).toHaveCount(0)
 })
+
+test('delivery transitions use retry state independently of the displayed copy', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { createDelivery, measureMessage } = await import(globalThis.location.origin + '/delivery.mjs')
+    const original = { ...measureMessage('distinct from labels'), label: 'Translation pending' }
+    const states = []
+    let fail = true
+    let sent = 0
+    const socket = {
+      readyState: globalThis.WebSocket.OPEN,
+      bufferedAmount: 0,
+      send () {
+        if (fail) throw new Error('Fixture send failure')
+        sent++
+      }
+    }
+    const setState = (entry, state) => {
+      entry.retryState = state
+      states.push(state)
+    }
+    const delivery = createDelivery({
+      getSocket: () => socket,
+      disconnect: () => {},
+      append: () => ({}),
+      setDelivery: () => {},
+      setRetryState: setState,
+      onBufferChange: () => {}
+    })
+    const outcomes = [delivery.send(original, original)]
+    fail = false
+    outcomes.push(delivery.send(original, original))
+    original.label = 'Already finished'
+    outcomes.push(delivery.send(original, original))
+    delivery.close()
+    outcomes.push(delivery.send(original, original))
+    original.label = 'Try again'
+    delivery.receive(original.text)
+    outcomes.push(delivery.send(original, original))
+    delivery.close()
+    return { outcomes, states, sent }
+  })
+  expect(result).toEqual({
+    outcomes: ['send-error', null, 'retrying', null, 'retrying'],
+    states: ['send-failed', 'pending', 'interrupted', 'pending', 'succeeded'],
+    sent: 2
+  })
+})

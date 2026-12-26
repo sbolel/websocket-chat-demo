@@ -4,6 +4,13 @@ const maxPending = 100
 const echoTimeout = 15000
 const utf8 = new TextEncoder()
 
+export const retryStates = Object.freeze({
+  pending: 'pending',
+  succeeded: 'succeeded',
+  sendFailed: 'send-failed',
+  interrupted: 'interrupted'
+})
+
 export function measureMessage (text) {
   return { text, bytes: text.trim() ? utf8.encode(text).byteLength : 0 }
 }
@@ -13,7 +20,7 @@ export function createDelivery ({
   disconnect,
   append,
   setDelivery,
-  setRetryResult,
+  setRetryState,
   onBufferChange
 }) {
   const pending = []
@@ -41,17 +48,17 @@ export function createDelivery ({
   }
 
   function send (payload, original) {
-    if (original && ['Retrying', 'Retry succeeded'].includes(original.retryResult)) return 'retrying'
+    if (original?.retryState === retryStates.pending || original?.retryState === retryStates.succeeded) return 'retrying'
     const block = sendBlock(payload)
     if (block) return block
     const { text } = payload
     try {
       getSocket().send(text)
     } catch {
-      setRetryResult(original, 'Retry failed. Try again.')
+      setRetryState(original, retryStates.sendFailed)
       return 'send-error'
     }
-    setRetryResult(original, 'Retrying')
+    setRetryState(original, retryStates.pending)
     pending.push({ text, entry: append('sent', payload, Boolean(original)), original, sentAt: performance.now() })
     if (pending.length === 1) scheduleEchoDeadline()
     return null
@@ -67,7 +74,7 @@ export function createDelivery ({
     }
     pending.shift()
     setDelivery(next.entry, 'Echoed')
-    setRetryResult(next.original, 'Retry succeeded')
+    setRetryState(next.original, retryStates.succeeded)
     scheduleEchoDeadline()
   }
 
@@ -91,7 +98,7 @@ export function createDelivery ({
     bufferTimer = undefined
     for (const { entry, original } of pending) {
       setDelivery(entry, 'Unconfirmed')
-      setRetryResult(original, 'Retry failed')
+      setRetryState(original, retryStates.interrupted)
     }
     pending.length = 0
   }

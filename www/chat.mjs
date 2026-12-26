@@ -1,5 +1,5 @@
 import { createConnection } from './connection.mjs'
-import { createDelivery, measureMessage } from './delivery.mjs'
+import { createDelivery, measureMessage, retryStates } from './delivery.mjs'
 import { createTranscript } from './transcript.mjs'
 
 const states = {
@@ -56,7 +56,7 @@ export function startChat () {
     disconnect: detail => connection.disconnect(detail),
     append: transcript.append,
     setDelivery: transcript.setDelivery,
-    setRetryResult: transcript.setRetryResult,
+    setRetryState: transcript.setRetryState,
     onBufferChange: updateControls
   })
   const connection = createConnection(endpoint, {
@@ -130,7 +130,7 @@ export function startChat () {
     retryWaiting = false
     for (const entry of transcript.retryRows) {
       const block = delivery.sendBlock(entry)
-      const retrying = entry.retryResult === 'Retrying'
+      const retrying = entry.retryState === retryStates.pending
       entry.retryButton.disabled = block !== null && (!retrying || block === 'disconnected')
       retryWaiting ||= !retrying && block === 'buffer'
     }

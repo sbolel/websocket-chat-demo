@@ -1,5 +1,13 @@
+import { retryStates } from './delivery.mjs'
+
 const maxEntries = 300
 const individualEchoLimit = 6
+const retryLabels = {
+  [retryStates.pending]: 'Retrying',
+  [retryStates.succeeded]: 'Retry succeeded',
+  [retryStates.sendFailed]: 'Retry failed. Try again.',
+  [retryStates.interrupted]: 'Retry failed'
+}
 
 export function createTranscript ({ onRetry, onRender }) {
   const region = document.getElementById('transcript')
@@ -32,7 +40,7 @@ export function createTranscript ({ onRetry, onRender }) {
     entries.push(entry)
     if (entries.length > maxEntries) {
       // Preserve pending sends and any original rows linked to their retries.
-      const oldestSettled = entries.findIndex(row => row.delivery !== 'Pending' && row.retryResult !== 'Retrying')
+      const oldestSettled = entries.findIndex(row => row.delivery !== 'Pending' && row.retryState !== retryStates.pending)
       const [removed] = entries.splice(oldestSettled, 1)
       deliveryUpdates.delete(removed)
       if (removed.retryButton) retryEntries.delete(removed.retryButton)
@@ -146,10 +154,10 @@ export function createTranscript ({ onRetry, onRender }) {
     scheduleRender()
   }
 
-  function setRetryResult (entry, result) {
+  function setRetryState (entry, state) {
     if (!entry) return
-    entry.retryResult = result
-    if (result === 'Retry succeeded') retryRows.delete(entry)
+    entry.retryState = state
+    if (state === retryStates.succeeded) retryRows.delete(entry)
     revision++
     deliveryUpdates.add(entry)
     scheduleRender()
@@ -161,12 +169,12 @@ export function createTranscript ({ onRetry, onRender }) {
     delivery.querySelector('.delivery-label').textContent = entry.delivery
     const retry = entry.retryButton
     const result = delivery.querySelector('.retry-result')
-    result.hidden = !entry.retryResult
-    result.textContent = entry.retryResult || ''
-    const showRetry = !entry.isRetry && entry.delivery === 'Unconfirmed' && entry.retryResult !== 'Retry succeeded'
+    result.hidden = !entry.retryState
+    result.textContent = retryLabels[entry.retryState] || ''
+    const showRetry = !entry.isRetry && entry.delivery === 'Unconfirmed' && entry.retryState !== retryStates.succeeded
     if (!showRetry && document.activeElement === retry) region.focus({ preventScroll: true })
     retry.hidden = !showRetry
-    retry.setAttribute('aria-disabled', String(entry.retryResult === 'Retrying'))
+    retry.setAttribute('aria-disabled', String(entry.retryState === retryStates.pending))
   }
 
   messages.addEventListener('click', event => {
@@ -188,7 +196,7 @@ export function createTranscript ({ onRetry, onRender }) {
     append,
     reconnectSeparator,
     setDelivery,
-    setRetryResult,
+    setRetryState,
     get retryRows () { return retryRows.values() },
     get retryRevision () { return revision }
   }
