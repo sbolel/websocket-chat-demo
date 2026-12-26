@@ -57,4 +57,16 @@ async function emitSocket (page, index, type, data) {
   }, { index, type, data })
 }
 
-module.exports = { emitSocket, installSocketFixture, startServer }
+async function observeRetryBatches (page) {
+  await page.locator('#retry-announcements').evaluate(region => {
+    globalThis.retryBatches = []
+    const observer = new globalThis.MutationObserver(records => {
+      const added = records.flatMap(record => Array.from(record.addedNodes, node => node.textContent))
+      if (added.length) globalThis.retryBatches.push(added)
+    })
+    observer.observe(region, { childList: true })
+  })
+  return () => page.evaluate(() => globalThis.retryBatches)
+}
+
+module.exports = { emitSocket, installSocketFixture, observeRetryBatches, startServer }

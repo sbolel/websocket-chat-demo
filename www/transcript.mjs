@@ -2,6 +2,7 @@ import { deliveryStates, retryStates } from './delivery.mjs'
 
 const maxEntries = 300
 const individualEchoLimit = 6
+const individualRetryLimit = 6
 const followThreshold = 24
 const deliveryLabels = {
   [deliveryStates.pending]: 'Pending',
@@ -18,6 +19,11 @@ const retryDescriptions = {
   [retryStates.succeeded]: message => `Retry succeeded for message ${message}.`,
   [retryStates.sendFailed]: message => `Retry failed for message ${message}. The message could not be sent.`,
   [retryStates.interrupted]: message => `Retry failed for message ${message}. The echo did not arrive before the connection ended.`
+}
+const retrySummaryVerbs = {
+  [retryStates.succeeded]: () => 'succeeded',
+  [retryStates.sendFailed]: () => 'could not be sent',
+  [retryStates.interrupted]: singular => singular ? 'was interrupted' : 'were interrupted'
 }
 
 export function createTranscript ({ onRetry, onRender }) {
@@ -41,6 +47,7 @@ export function createTranscript ({ onRetry, onRender }) {
   const retryRows = new Set()
   const incoming = []
   const retryNotices = []
+  const retryOverflow = new Map()
   const number = new Intl.NumberFormat(document.documentElement.lang)
   let revision = 0
   let overflow = 0
@@ -187,8 +194,22 @@ export function createTranscript ({ onRetry, onRender }) {
       paragraph.textContent = notice
       batch.append(paragraph)
     }
+    if (retryOverflow.size) {
+      const outcomes = []
+      for (const [state, verb] of Object.entries(retrySummaryVerbs)) {
+        const count = retryOverflow.get(state)
+        if (!count) continue
+        const singular = count === 1
+        const noun = singular ? 'retry' : 'retries'
+        outcomes.push(`${number.format(count)} more ${noun} ${verb(singular)}.`)
+      }
+      const summary = document.createElement('p')
+      summary.textContent = outcomes.join(' ')
+      batch.append(summary)
+    }
     retryAnnouncements.replaceChildren(batch)
     retryNotices.length = 0
+    retryOverflow.clear()
   }
 
   function append (direction, { text, bytes }, isRetry = false) {
@@ -237,7 +258,13 @@ export function createTranscript ({ onRetry, onRender }) {
     entry.retryState = state
     if (state === retryStates.succeeded) retryRows.delete(entry)
     const describe = retryDescriptions[state]
-    if (describe) retryNotices.push(describe(number.format(entry.messageNumber)))
+    if (describe) {
+      if (retryNotices.length < individualRetryLimit) {
+        retryNotices.push(describe(number.format(entry.messageNumber)))
+      } else {
+        retryOverflow.set(state, (retryOverflow.get(state) ?? 0) + 1)
+      }
+    }
     revision++
     deliveryUpdates.add(entry)
     scheduleRender()

@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test')
-const { emitSocket, installSocketFixture, startServer } = require('./fixtures.cjs')
+const { emitSocket, installSocketFixture, observeRetryBatches, startServer } = require('./fixtures.cjs')
 
 let app
 
@@ -103,15 +103,7 @@ test('distinguishes retry controls for identical messages in keyboard order', as
 test('announces each terminal retry once independently of draft validation and rendering', async ({ page }) => {
   const announcements = page.locator('#retry-announcements')
   await expect(announcements).toHaveAttribute('aria-live', 'polite', { timeout: 1200 })
-  await announcements.evaluate(region => {
-    globalThis.retryNotices = []
-    const observer = new globalThis.MutationObserver(records => {
-      for (const record of records) {
-        for (const node of record.addedNodes) globalThis.retryNotices.push(node.textContent)
-      }
-    })
-    observer.observe(region, { childList: true })
-  })
+  const batches = await observeRetryBatches(page)
   const input = page.getByRole('textbox', { name: 'Message' })
   for (let i = 0; i < 2; i++) {
     await input.fill('Identical private text')
@@ -123,7 +115,7 @@ test('announces each terminal retry once independently of draft validation and r
   await input.fill('a'.repeat(16385))
   await page.evaluate(() => { globalThis.loopbackSockets[1].throwOnSend = true })
   const firstRetry = page.getByRole('button', { name: 'Retry message 1', exact: true })
-  const notices = () => page.evaluate(() => globalThis.retryNotices)
+  const notices = async () => (await batches()).flat()
   await firstRetry.click()
   await expect.poll(notices).toHaveLength(1)
   await firstRetry.click()
@@ -146,4 +138,72 @@ test('announces each terminal retry once independently of draft validation and r
   await expect(firstRetry).toHaveCount(0)
   await expect(page.locator('#messages > li')).toHaveCount(300)
   await expect.poll(notices).toEqual(results)
+})
+
+test('bounds consecutive retry batches at six numbered notices and one summary', async ({ page }) => {
+  const batches = await observeRetryBatches(page)
+  const input = page.getByRole('textbox', { name: 'Message' })
+  for (const message of ['First private payload', 'Second private payload']) {
+    await input.fill(message)
+    await input.press('Enter')
+  }
+  await emitSocket(page, 0, 'close')
+  await page.getByRole('button', { name: 'Reconnect' }).click()
+  await emitSocket(page, 1, 'open')
+  await page.getByRole('button', { name: 'Retry message 2', exact: true }).click()
+  await expect(page.locator('.retry-result:visible')).toHaveText(['Retrying'])
+  expect(await batches()).toEqual([])
+  await emitSocket(page, 1, 'message', 'Second private payload')
+  const success = ['Retry succeeded for message 2.']
+  await expect.poll(batches).toEqual([success])
+
+  await input.fill('a'.repeat(16385))
+  await page.evaluate(() => { globalThis.loopbackSockets[1].throwOnSend = true })
+  const first = page.getByRole('button', { name: 'Retry message 1', exact: true })
+  const activate = count => first.evaluate((button, count) => {
+    for (let i = 0; i < count; i++) button.click()
+  }, count)
+  const failure = 'Retry failed for message 1. The message could not be sent.'
+  const six = Array(6).fill(failure)
+  await activate(6)
+  await expect.poll(batches).toEqual([success, six])
+  await activate(7)
+  const seven = [...six, '1 more retry could not be sent.']
+  await expect.poll(batches, { timeout: 1500 }).toEqual([success, six, seven])
+  await activate(1)
+  await expect.poll(batches).toEqual([success, six, seven, [failure]])
+  await expect(page.locator('#composer-error')).toContainText('16 KiB')
+  await expect(input).toHaveValue('a'.repeat(16385))
+  await expect(page.locator('#echo-announcements')).toHaveText('Server: Second private payload')
+})
+
+test('summarizes mixed retry outcomes by type in one batch', async ({ page }) => {
+  const batches = await observeRetryBatches(page)
+  const input = page.getByRole('textbox', { name: 'Message' })
+  for (let i = 1; i <= 5; i++) {
+    await input.fill('Mixed payload ' + i)
+    await input.press('Enter')
+  }
+  await emitSocket(page, 0, 'close')
+  await page.getByRole('button', { name: 'Reconnect' }).click()
+  await emitSocket(page, 1, 'open')
+  await expect(page.getByRole('button', { name: /Retry message/ })).toHaveCount(5)
+  await page.evaluate(() => {
+    const socket = globalThis.loopbackSockets[1]
+    const buttons = globalThis.document.querySelectorAll('.message-retry:not([hidden])')
+    socket.throwOnSend = true
+    for (let i = 0; i < 7; i++) buttons[0].click()
+    socket.throwOnSend = false
+    buttons[1].click()
+    socket.emit('message', 'Mixed payload 2')
+    buttons[2].click()
+    socket.emit('message', 'Mixed payload 3')
+    buttons[3].click()
+    buttons[4].click()
+    socket.emit('close')
+  })
+  const six = Array(6).fill('Retry failed for message 1. The message could not be sent.')
+  const summary = '2 more retries succeeded. 1 more retry could not be sent. 2 more retries were interrupted.'
+  await expect.poll(batches, { timeout: 1500 }).toEqual([[...six, summary]])
+  await expect(page.locator('#echo-announcements bdi')).toHaveText(['Mixed payload 2', 'Mixed payload 3'])
 })

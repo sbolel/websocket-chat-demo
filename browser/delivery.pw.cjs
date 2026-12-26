@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test')
-const { emitSocket, installSocketFixture, startServer } = require('./fixtures.cjs')
+const { emitSocket, installSocketFixture, observeRetryBatches, startServer } = require('./fixtures.cjs')
 
 let app
 
@@ -298,4 +298,63 @@ test('announces an interrupted retry when its echo times out', async ({ page }) 
   await emitSocket(page, 1, 'message', 'Unconfirmed original')
   await page.clock.fastForward(1000)
   await expect(notice).toHaveCount(1)
+})
+
+test('accounts for 100 interrupted retries when their render is delayed', async ({ page }) => {
+  const batches = await observeRetryBatches(page)
+  await page.evaluate(() => {
+    const doc = globalThis.document
+    const input = doc.getElementById('message')
+    for (let index = 1; index <= 100; index++) {
+      input.value = 'Private payload ' + index
+      doc.getElementById('composer').requestSubmit()
+    }
+    globalThis.loopbackSockets[0].emit('close')
+  })
+  await page.getByRole('button', { name: 'Reconnect' }).click()
+  await emitSocket(page, 1, 'open')
+  await expect(page.getByRole('button', { name: /Retry message/ })).toHaveCount(100)
+  const { queuedFrames, noticeCount } = await page.evaluate(async () => {
+    const frames = []
+    const requestFrame = globalThis.requestAnimationFrame
+    globalThis.requestAnimationFrame = callback => frames.push(callback)
+    try {
+      const activate = start => {
+        const buttons = globalThis.document.querySelectorAll('.message-retry:not([hidden])')
+        for (let index = start; index < start + 50; index++) buttons[index].click()
+      }
+      activate(0)
+      await new Promise(resolve => globalThis.setTimeout(resolve, 0))
+      activate(50)
+      globalThis.loopbackSockets[1].emit('close')
+      return {
+        queuedFrames: frames.length,
+        noticeCount: globalThis.document.getElementById('retry-announcements').childElementCount
+      }
+    } finally {
+      globalThis.requestAnimationFrame = requestFrame
+      globalThis.flushRetryFrames = () => {
+        for (const callback of frames.splice(0)) globalThis.requestAnimationFrame(callback)
+      }
+    }
+  })
+  expect(queuedFrames).toBe(1)
+  expect(noticeCount).toBe(0)
+  expect(await batches()).toEqual([])
+  await page.evaluate(() => globalThis.flushRetryFrames())
+  const expected = Array.from({ length: 6 }, (_, index) =>
+    `Retry failed for message ${index + 1}. The echo did not arrive before the connection ended.`)
+  expected.push('94 more retries were interrupted.')
+  await expect.poll(batches, { timeout: 1500 }).toEqual([expected])
+  await expect(page.locator('.retry-result:visible')).toHaveCount(100)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: 'Reconnect' }).click()
+  await emitSocket(page, 2, 'open')
+  await page.evaluate(() => {
+    for (let index = 0; index < 330; index++) globalThis.loopbackSockets[2].emit('message', 'Prune ' + index)
+  })
+  await expect(page.locator('.retry-result:visible')).toHaveCount(0)
+  await expect(page.locator('#messages > li')).toHaveCount(300)
+  expect(await batches()).toEqual([expected])
 })
