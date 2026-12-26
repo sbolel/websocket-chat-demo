@@ -93,6 +93,7 @@ test('does not take focus from a transcript the user chose during retry', async 
   await installSocketFixture(page)
   await page.goto(app.url)
   await emitSocket(page, 0, 'open')
+  await page.getByRole('textbox', { name: 'Message' }).fill('draft')
   await page.getByRole('button', { name: 'Send' }).focus()
   await emitSocket(page, 0, 'close')
   const retry = page.getByRole('button', { name: 'Reconnect' })

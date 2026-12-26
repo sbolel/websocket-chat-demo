@@ -357,6 +357,28 @@ button:not(:disabled) {
   color: var(--accent-ink);
 }
 
+.delivery:not([hidden]) {
+  display: flex;
+  justify-content: end;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.message-retry {
+  padding: 0.15rem 0.45rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.35rem;
+  background: var(--surface);
+  color: var(--accent);
+}
+
+.message-retry:disabled {
+  opacity: 0.6;
+}
+
 .composer {
   padding: 0.9rem var(--gutter) 1.2rem;
 }
@@ -408,6 +430,12 @@ button:not(:disabled) {
   margin-top: 0.45rem;
   color: var(--muted);
   font-size: 0.75rem;
+}
+
+.composer-error:not(:empty) {
+  margin-top: 0.25rem;
+  color: var(--offline);
+  font-size: 0.8125rem;
 }
 
 @media (max-width: 680px) {

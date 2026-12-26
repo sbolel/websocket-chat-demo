@@ -31,6 +31,7 @@ async function installSocketFixture (page, failConstructor = false) {
       }
 
       send (text) {
+        if (this.throwOnSend) throw new Error('Fixture send failure')
         this.sent.push(text)
       }
 

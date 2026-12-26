@@ -49,10 +49,16 @@ function collectErrors (page) {
   return errors
 }
 
-test('cold document loads styled controls and echoes over a real socket', async ({ page }) => {
+test('cold document loads styled controls and echoes in independent tabs', async ({ page, context }) => {
   const errors = collectErrors(page)
   await page.goto(url)
+  const secondTab = await context.newPage()
+  await secondTab.goto(url)
   await expectLoopback(page)
+  await expect(secondTab.getByText('No messages yet')).toBeVisible()
+  await expect(secondTab.locator('#received-count')).toHaveText('0')
+  await expectLoopback(secondTab)
+  await expect(page.locator('#received-count')).toHaveText('1')
   expect(errors).toEqual([])
 })
 
