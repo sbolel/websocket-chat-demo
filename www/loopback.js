@@ -20,6 +20,7 @@
   const maxPending = 100
   const maxEntries = 300
   const echoTimeout = 15000
+  const individualEchoLimit = 6
   const utf8 = new TextEncoder()
   const warnings = {
     size: 'Messages can be at most 16 KiB of UTF-8 text.',
@@ -49,6 +50,7 @@
   const totals = { sent: 0, received: 0 }
   const entries = []
   const deliveryUpdates = new Set()
+  const incomingAnnouncements = []
   const retryEntries = new WeakMap()
   const formatTotal = new Intl.NumberFormat(document.documentElement.lang)
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -71,6 +73,7 @@
   let renderFrame
   let following = true
   let transcriptHeight = transcript.clientHeight
+  let announcementOverflow = 0
   const compact = matchMedia('(max-width: 680px), (max-height: 560px)')
   let compactDetailsOpen = false
 
@@ -87,13 +90,20 @@
 
   // Some mobile browsers shrink the visual viewport for the keyboard while
   // keeping layout viewport units unchanged. Leave user zoom at its own scale.
-  visualViewport?.addEventListener('resize', () => {
+  function fitVisualViewport () {
     const keyboard = visualViewport.scale === 1 &&
       document.documentElement.clientHeight - visualViewport.height > 100
     app.toggleAttribute('data-keyboard', keyboard)
-    if (keyboard) app.style.setProperty('--visible-height', `${Math.floor(visualViewport.height)}px`)
-    else app.style.removeProperty('--visible-height')
-  })
+    if (keyboard) {
+      app.style.setProperty('--visible-height', `${Math.floor(visualViewport.height)}px`)
+      app.style.setProperty('--visible-top', `${Math.round(visualViewport.offsetTop)}px`)
+    } else {
+      app.style.removeProperty('--visible-height')
+      app.style.removeProperty('--visible-top')
+    }
+  }
+  visualViewport?.addEventListener('resize', fitVisualViewport)
+  visualViewport?.addEventListener('scroll', fitVisualViewport)
 
   function setConnection (state, detail) {
     const focused = document.activeElement
@@ -159,20 +169,11 @@
     deliveryUpdates.clear()
 
     const additions = document.createDocumentFragment()
-    const echoes = document.createDocumentFragment()
-    for (const { element, direction, text } of entries) {
-      if (element.parentNode === messages) continue
-      additions.append(element)
-      if (direction === 'received') {
-        const announcement = document.createElement('p')
-        const content = document.createElement('bdi')
-        content.textContent = text
-        announcement.append('Server: ', content)
-        echoes.append(announcement)
-      }
+    for (const { element } of entries) {
+      if (element.parentNode !== messages) additions.append(element)
     }
     messages.append(additions)
-    if (echoes.childNodes.length) announcements.replaceChildren(echoes)
+    announceEchoes()
     empty.hidden = entries.length > 0
     for (const direction of ['sent', 'received']) {
       const total = formatTotal.format(totals[direction])
@@ -183,15 +184,44 @@
     else if (anchor) transcript.scrollTop += anchor.getBoundingClientRect().top - previousTop
   }
 
+  function announceEchoes () {
+    if (!incomingAnnouncements.length) return
+    const batch = document.createDocumentFragment()
+    for (const text of incomingAnnouncements) {
+      const announcement = document.createElement('p')
+      const content = document.createElement('bdi')
+      content.textContent = text
+      announcement.dataset.echoCount = '1'
+      announcement.append('Server: ', content)
+      batch.append(announcement)
+    }
+    if (announcementOverflow) {
+      const summary = document.createElement('p')
+      summary.dataset.echoCount = String(announcementOverflow)
+      const noun = announcementOverflow === 1 ? 'echo' : 'echoes'
+      summary.textContent = `${formatTotal.format(announcementOverflow)} more ${noun} received.`
+      batch.append(summary)
+    }
+    announcements.replaceChildren(batch)
+    incomingAnnouncements.length = 0
+    announcementOverflow = 0
+  }
+
   function appendMessage (direction, text) {
     const message = template.content.firstElementChild.cloneNode(true)
     message.classList.add(direction)
     message.querySelector('.message-author').textContent = direction === 'sent' ? 'You' : 'Server'
     message.querySelector('.message-bubble').textContent = text
-    const entry = { element: message, direction, text }
+    const entry = { element: message, text }
     if (direction === 'sent') {
-      retryEntries.set(message.querySelector('.message-retry'), entry)
+      const retry = message.querySelector('.message-retry')
+      retry.setAttribute('aria-label', `Retry message ${formatTotal.format(totals.sent + 1)}`)
+      retryEntries.set(retry, entry)
       setDelivery(entry, 'Pending')
+    } else if (incomingAnnouncements.length < individualEchoLimit) {
+      incomingAnnouncements.push(text)
+    } else {
+      announcementOverflow++
     }
     totals[direction]++
     appendEntry(entry)

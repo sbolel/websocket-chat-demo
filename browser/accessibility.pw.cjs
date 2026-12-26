@@ -82,3 +82,20 @@ test('sets text direction from content and emits one incoming-only live update',
   }
   await expect(page.locator('.received use').last()).toHaveAttribute('href', '#exchange-icon')
 })
+
+test('distinguishes retry controls for identical messages in keyboard order', async ({ page }) => {
+  const input = page.getByRole('textbox', { name: 'Message' })
+  for (let i = 0; i < 2; i++) {
+    await input.fill('Same text')
+    await input.press('Enter')
+  }
+  await emitSocket(page, 0, 'close')
+  await page.getByRole('button', { name: 'Reconnect' }).click()
+  await emitSocket(page, 1, 'open')
+  const transcript = page.getByRole('region', { name: 'Chat messages' })
+  await transcript.focus()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: 'Retry message 1', exact: true })).toBeFocused({ timeout: 1200 })
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: 'Retry message 2', exact: true })).toBeFocused()
+})

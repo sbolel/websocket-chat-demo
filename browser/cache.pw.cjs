@@ -105,4 +105,29 @@ test('legacy transition stops even if the refresh still receives old HTML', asyn
   await page.waitForLoadState()
   await expect(page).toHaveTitle('WebSocket')
   expect(requests.get('/?loopback=1')).toBe(1)
+  await expect(page.getByRole('link', { name: 'Open Loopback' })).toBeVisible({ timeout: 1200 })
+})
+
+test('a pre-existing migration marker protects the stale form and preserves the URL', async ({ page }) => {
+  const address = '/?mode=demo&loopback=1'
+  legacyAssets[address] = { type: 'text/html', body: legacyDocument }
+  const original = new URL(address + '#notes', url).href
+  await page.goto(original)
+  const input = page.locator('form input')
+  const submit = page.locator('form button')
+  await expect(input).toBeDisabled({ timeout: 1200 })
+  await expect(submit).toBeDisabled()
+  const requestsBefore = [...requests]
+  await input.evaluate(element => {
+    element.value = 'private sample text'
+    element.form.requestSubmit()
+  })
+  await page.keyboard.press('Enter')
+  await submit.evaluate(button => button.click())
+  await expect(page).toHaveURL(original)
+  expect([...requests]).toEqual(requestsBefore)
+  const link = page.getByRole('link', { name: 'Open Loopback' })
+  await expect(link).toHaveAttribute('href', new URL('/index.html?mode=demo&loopback=1#notes', url).href)
+  await link.click()
+  await expectLoopback(page)
 })

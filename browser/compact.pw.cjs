@@ -107,3 +107,51 @@ test('supports 200% text and a 200% desktop zoom-equivalent layout width', async
   await page.getByRole('button', { name: 'Reconnect' }).scrollIntoViewIfNeeded()
   expect(await page.evaluate(() => globalThis.document.documentElement.scrollWidth)).toBe(320)
 })
+
+test('fits the visual viewport with an offset and restores layout after zoom and rotation', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.addInitScript(() => {
+    const viewport = new globalThis.EventTarget()
+    Object.assign(viewport, { height: 844, offsetTop: 0, scale: 1 })
+    Object.defineProperty(globalThis, 'visualViewport', { value: viewport })
+  })
+  const viewport = (height, offsetTop, scale = 1, type = 'resize') => page.evaluate(settings => {
+    const { type, ...dimensions } = settings
+    Object.assign(globalThis.visualViewport, dimensions)
+    globalThis.visualViewport.dispatchEvent(new globalThis.Event(type))
+  }, { height, offsetTop, scale, type })
+  await page.goto(app.url)
+  await emitSocket(page, 0, 'open')
+  const appPanel = page.locator('.app')
+  const toggle = page.getByText('Connection details', { exact: true })
+  await toggle.click()
+  const input = page.getByRole('textbox', { name: 'Message' })
+  await input.fill('during resize')
+  await viewport(360, 95)
+  expect(await page.evaluate(() => globalThis.document.documentElement.clientHeight)).toBe(844)
+  await expect(appPanel).toHaveCSS('top', '95px', { timeout: 1200 })
+  const assertComposerFits = async (top, bottom) => {
+    await input.scrollIntoViewIfNeeded()
+    for (const control of [input, page.getByRole('button', { name: 'Send' })]) {
+      const rect = await control.boundingBox()
+      expect(rect.y).toBeGreaterThanOrEqual(top)
+      expect(rect.y + rect.height).toBeLessThanOrEqual(bottom)
+    }
+  }
+  await assertComposerFits(95, 455)
+  await input.press('Enter')
+  await emitSocket(page, 0, 'message', 'during resize')
+  await expect(page.locator('.received .message-bubble')).toBeInViewport()
+  await viewport(360, 110, 1, 'scroll')
+  await expect(appPanel).toHaveCSS('top', '110px')
+  await viewport(230, 120, 2)
+  await expect(appPanel).not.toHaveAttribute('data-keyboard')
+  await page.setViewportSize({ width: 844, height: 390 })
+  await viewport(245, 40)
+  await assertComposerFits(40, 285)
+  await viewport(390, 0)
+  await expect(appPanel).not.toHaveAttribute('data-keyboard')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await viewport(844, 0)
+  await expect(page.locator('#endpoint')).toBeVisible()
+})
