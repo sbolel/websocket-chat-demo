@@ -1,7 +1,6 @@
 /**
  * @module ws/www
  */
-/* global window */
 
 (function ({
   document,

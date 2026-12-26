@@ -24,31 +24,30 @@
   "publishConfig": {
     "registry": "https://npm.pkg.github.com/"
   },
+  "packageManager": "yarn@4.19.0",
   "engines": {
-    "node": ">= 12.0.0",
-    "npm": ">= 6.0.0"
+    "node": "^24.15.0 || ^26.0.0",
+    "npm": "please-use-yarn",
+    "yarn": "4.19.0"
   },
   "files": [
     "index.js",
     "bin/server",
     "lib/*.js",
-    "www/*"
+    "www/*",
+    ".husky/install.mjs"
   ],
   "scripts": {
-    "debug": "run-p debug-*",
+    "debug": "run-p debug-node debug-browser",
     "debug-node": "nodemon --inspect bin/server",
     "debug-browser": "open http://localhost:8000",
     "start": "node bin/server",
-    "test": "npm-run-all -p standard eslint -s jest",
-    "standard": "standard --fix \"**/*.js\" \"index.js\"",
-    "eslint": "eslint '**/*.js' -c eslintrc.yml",
-    "jest": "jest --config='./jest.config.js' --coverage",
-    "patch": "git add --patch"
-  },
-  "husky": {
-    "hooks": {
-      "pre-commit": "run-s test patch"
-    }
+    "test": "yarn lint && yarn jest",
+    "jest": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config='./jest.config.js' --coverage",
+    "lint": "eslint . bin/server",
+    "lint:fix": "yarn lint --fix",
+    "prepare": "node .husky/install.mjs",
+    "postinstall": "node .husky/install.mjs"
   },
   "nodemonConfig": {
     "delay": "2500",
@@ -62,36 +61,33 @@
       "lib/*.js"
     ]
   },
-  "standard": {
-    "globals": [],
-    "parser": "babel-eslint"
-  },
   "dependencies": {
-    "@babel/register": "^7.10.4",
-    "chalk": "^4.1.0",
-    "node-static": "^0.7.11",
-    "ws": "^7.5.11"
+    "chalk": "6.0.1",
+    "serve-handler": "6.1.8",
+    "ws": "8.23.4"
   },
   "devDependencies": {
-    "@babel/core": "^7.29.6",
-    "@babel/preset-env": "^7.10.4",
-    "babel-eslint": "^10.1.0",
-    "eslint": "^7.4.0",
-    "eslint-config-standard": "^14.1.1",
-    "eslint-plugin-import": "^2.22.0",
-    "eslint-plugin-mocha": "^7.0.1",
-    "eslint-plugin-node": "^11.1.0",
-    "eslint-plugin-promise": "^4.2.1",
-    "eslint-plugin-standard": "^4.0.1",
-    "husky": "^4.2.5",
-    "jest": "^26.1.0",
-    "lint-staged": "^10.2.11",
-    "nodemon": "^2.0.4",
-    "standard": "^14.3.4",
-    "supertest": "^4.0.2",
-    "yarn-run-all": "^3.1.1"
+    "@stylistic/eslint-plugin": "6.1.1",
+    "eslint": "10.17.0",
+    "eslint-plugin-import-x": "4.20.4",
+    "eslint-plugin-n": "18.6.0",
+    "eslint-plugin-promise": "7.3.0",
+    "globals": "17.15.1",
+    "husky": "9.1.7",
+    "jest": "30.5.2",
+    "lint-staged": "17.7.1",
+    "nodemon": "3.1.14",
+    "npm-run-all2": "9.1.0",
+    "supertest": "7.3.2"
+  },
+  "lint-staged": {
+    "*.{js,mjs,cjs}": "eslint",
+    "bin/server": "eslint"
   },
   "resolutions": {
-    "node-static/optimist/minimist": "^1.2.0"
+    "glob@^10.4.1": "15.0.12",
+    "glob@^13.0.6": "15.0.12",
+    "minimatch@^10.2.1": "11.0.23",
+    "minimatch@^10.2.2": "11.0.23"
   }
 }

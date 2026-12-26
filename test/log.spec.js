@@ -1,67 +1,34 @@
-/* eslint-env jest */
-/* eslint-disable no-control-regex, no-useless-escape */
-const chalk = require('chalk')
+const chalk = require('chalk').default
 const log = require('../lib/log')
 
-const escapeChalk = (colorized) => colorized
-  .replace(/\u001b/g, '\\u001b')
-  .replace(/\[/igm, '\\\[')
+describe.each([0, 1])('log with Chalk color level %i', level => {
+  let previousLevel
 
-describe('log', () => {
-  beforeAll(() => {
-    console.log = jest.fn()
-    console.debug = jest.fn()
-    console.error = jest.fn()
+  beforeEach(() => {
+    previousLevel = chalk.level
+    chalk.level = level
+    jest.spyOn(console, 'log').mockImplementation(() => {})
+    jest.spyOn(console, 'debug').mockImplementation(() => {})
+    jest.spyOn(console, 'error').mockImplementation(() => {})
   })
 
-  it('logs "key : message"', () => {
+  afterEach(() => {
+    chalk.level = previousLevel
+    jest.restoreAllMocks()
+  })
+
+  test('logs the key and message', () => {
     log('test', 'message')
-
-    const expected = [
-      /test/,
-      /message/
-    ]
-
-    expected.forEach(regexp => expect(
-      console.log.mock.calls[0][0]
-    ).toEqual(
-      expect.stringMatching(regexp)
-    ))
+    expect(console.log).toHaveBeenCalledWith(`  ${chalk.white.bold('test')} : ${chalk.cyan('message')}`)
   })
 
-  it('has a debug method that logs "key : message" in grey', () => {
+  test('logs debug messages in grey', () => {
     log.debug('test', 'message')
-
-    const expected = [
-      /test/,
-      new RegExp(escapeChalk(chalk.gray('message')))
-    ]
-
-    expected.forEach(regexp => expect(
-      console.debug.mock.calls[0][0]
-    ).toEqual(
-      expect.stringMatching(regexp)
-    ))
+    expect(console.debug).toHaveBeenCalledWith(`  ${chalk.grey('test')} : ${chalk.grey('message')}`)
   })
 
-  it('has an error method that logs the message in red', () => {
+  test('logs errors in red', () => {
     log.error('test', 'message')
-
-    const expected = [
-      /test/,
-      new RegExp(escapeChalk(chalk.red('message')))
-    ]
-
-    expected.forEach(regexp => expect(
-      console.error.mock.calls[0][0]
-    ).toEqual(
-      expect.stringMatching(regexp)
-    ))
+    expect(console.error).toHaveBeenCalledWith(`  ${chalk.black.bgRed.bold('test')} : ${chalk.red('message')}`)
   })
-})
-
-describe('log module.exports', () => {
-  expect(log).toBeDefined()
-  expect(log).toHaveProperty('debug')
-  expect(log).toHaveProperty('error')
 })

@@ -1,0 +1,3 @@
+set -e
+node .yarn/releases/yarn-4.19.0.cjs lint-staged
+node .yarn/releases/yarn-4.19.0.cjs test
