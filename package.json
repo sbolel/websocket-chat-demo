@@ -34,23 +34,20 @@
     "index.js",
     "bin/server",
     "lib/*.js",
-    "www/*"
+    "www/*",
+    ".husky/install.mjs"
   ],
   "scripts": {
-    "debug": "run-p debug-*",
+    "debug": "run-p debug-node debug-browser",
     "debug-node": "nodemon --inspect bin/server",
     "debug-browser": "open http://localhost:8000",
     "start": "node bin/server",
     "test": "yarn lint && yarn jest",
     "jest": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config='./jest.config.js' --coverage",
-    "patch": "git add --patch",
     "lint": "eslint . bin/server",
-    "lint:fix": "yarn lint --fix"
-  },
-  "husky": {
-    "hooks": {
-      "pre-commit": "run-s test patch"
-    }
+    "lint:fix": "yarn lint --fix",
+    "prepare": "node .husky/install.mjs",
+    "postinstall": "node .husky/install.mjs"
   },
   "nodemonConfig": {
     "delay": "2500",
@@ -76,11 +73,15 @@
     "eslint-plugin-n": "18.6.0",
     "eslint-plugin-promise": "7.3.0",
     "globals": "17.15.1",
-    "husky": "^4.2.5",
+    "husky": "9.1.7",
     "jest": "30.5.2",
-    "lint-staged": "^10.2.11",
-    "nodemon": "^2.0.4",
-    "supertest": "7.3.2",
-    "yarn-run-all": "^3.1.1"
+    "lint-staged": "17.7.1",
+    "nodemon": "3.1.14",
+    "npm-run-all2": "9.1.0",
+    "supertest": "7.3.2"
+  },
+  "lint-staged": {
+    "*.{js,mjs,cjs}": "eslint",
+    "bin/server": "eslint"
   }
 }
