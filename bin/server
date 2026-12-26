@@ -6,4 +6,15 @@ const server = require('../index')
 
 server.listen(process.env.PORT || 8000)
 
+if (require.main === module) {
+  const stop = () => {
+    server.stop().catch(error => {
+      console.error(error)
+      process.exitCode = 1
+    })
+  }
+  process.once('SIGINT', stop)
+  process.once('SIGTERM', stop)
+}
+
 module.exports = server
