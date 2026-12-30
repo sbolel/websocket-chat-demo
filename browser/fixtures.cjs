@@ -2,7 +2,7 @@ const { once } = require('node:events')
 const createServer = require('../lib/server')
 
 async function startServer ({ port = 0, override } = {}) {
-  const server = createServer({ websocketPort: 0 })
+  const server = createServer({ websocketPort: 0, forceHttpShutdown: true })
   if (override) {
     const [serve] = server.listeners('request')
     server.removeListener('request', serve)
