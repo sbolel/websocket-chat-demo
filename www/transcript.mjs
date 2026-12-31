@@ -26,7 +26,7 @@ const retrySummaryVerbs = {
   [retryStates.interrupted]: singular => singular ? 'was interrupted' : 'were interrupted'
 }
 
-export function createTranscript ({ onRetry, onRender }) {
+export function createTranscript ({ onRetry, onRender, echoAuthor = 'Server' }) {
   const region = document.getElementById('transcript')
   const messages = document.getElementById('messages')
   const announcements = document.getElementById('echo-announcements')
@@ -171,14 +171,16 @@ export function createTranscript ({ onRetry, onRender }) {
       const content = document.createElement('bdi')
       content.textContent = text
       announcement.dataset.echoCount = '1'
-      announcement.append('Server: ', content)
+      announcement.append(`${echoAuthor}: `, content)
       batch.append(announcement)
     }
     if (overflow) {
       const summary = document.createElement('p')
       summary.dataset.echoCount = String(overflow)
       const noun = overflow === 1 ? 'echo' : 'echoes'
-      summary.textContent = `${number.format(overflow)} more ${noun} received.`
+      summary.textContent = echoAuthor === 'Server'
+        ? `${number.format(overflow)} more ${noun} received.`
+        : `${number.format(overflow)} more local ${noun} received.`
       batch.append(summary)
     }
     announcements.replaceChildren(batch)
@@ -215,7 +217,7 @@ export function createTranscript ({ onRetry, onRender }) {
   function append (direction, { text, bytes }, isRetry = false) {
     const element = template.content.firstElementChild.cloneNode(true)
     element.classList.add(direction)
-    element.querySelector('.message-author').textContent = direction === 'sent' ? 'You' : 'Server'
+    element.querySelector('.message-author').textContent = direction === 'sent' ? 'You' : echoAuthor
     element.querySelector('.message-bubble').textContent = text
     const entry = { element, text, bytes, isRetry }
     if (direction === 'sent') {
