@@ -1,6 +1,7 @@
-const maxTextBytes = 16 * 1024
-const maxBufferedBytes = 64 * 1024
-const maxPending = 100
+export const maxTextBytes = 16 * 1024
+export const maxBufferedBytes = 64 * 1024
+export const maxPending = 100
+export const socketOpen = 1
 const echoTimeout = 15000
 const utf8 = new TextEncoder()
 
@@ -27,7 +28,8 @@ export function createDelivery ({
   append,
   setDelivery,
   setRetryState,
-  onBufferChange
+  onBufferChange,
+  echoSource = 'The server'
 }) {
   const pending = []
   let echoTimer
@@ -35,7 +37,7 @@ export function createDelivery ({
 
   function sendBlock ({ bytes }) {
     const socket = getSocket()
-    if (!socket || socket.readyState !== WebSocket.OPEN) return 'disconnected'
+    if (!socket || socket.readyState !== socketOpen) return 'disconnected'
     if (!bytes) return 'empty'
     if (bytes > maxTextBytes) return 'size'
     if (pending.length >= maxPending) return 'pending'
@@ -75,7 +77,7 @@ export function createDelivery ({
     const [next] = pending
     if (!next) return
     if (next.text !== text) {
-      disconnect('The server returned an unexpected message. Reconnect to continue.')
+      disconnect(`${echoSource} returned an unexpected message. Reconnect to continue.`)
       return
     }
     pending.shift()

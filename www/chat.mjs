@@ -1,5 +1,5 @@
 import { createConnection } from './connection.mjs'
-import { createDelivery, measureMessage, retryStates } from './delivery.mjs'
+import { createDelivery, measureMessage, retryStates, socketOpen } from './delivery.mjs'
 import { createTranscript } from './transcript.mjs'
 
 const states = {
@@ -11,13 +11,21 @@ const states = {
   unsupported: ['WebSocket unavailable', 'Open the demo in a browser with WebSocket support.']
 }
 
+const simulationStates = {
+  connecting: ['Starting simulator', 'Waiting for the Web Worker.'],
+  connected: ['Ready', 'Enter to send'],
+  failed: ['Simulator unavailable', 'Could not start the Web Worker. Try reconnecting.'],
+  offline: ['Offline', 'Choose an online preset, then reconnect. Your draft is saved on this page.'],
+  stalled: ['Echo stalled', 'Waiting for the 15-second delivery timeout.']
+}
+
 const warnings = {
   size: 'Messages can be at most 16 KiB of UTF-8 text.',
   buffer: 'The send buffer is full. Sending resumes when it drains.',
   pending: '100 messages are waiting for an echo. A stalled connection closes after 15 seconds.'
 }
 
-export function startChat () {
+export function startChat ({ createSimulation, createControls } = {}) {
   const composer = document.getElementById('composer')
   const input = document.getElementById('message')
   const send = document.getElementById('send')
@@ -37,10 +45,33 @@ export function startChat () {
   let draftWaiting = false
   let retryWaiting = false
   let retryGate
+  let stalledDetail = ''
   const compact = matchMedia('(max-width: 680px), (max-height: 560px)')
   let compactDetailsOpen = false
 
+  const simulation = createControls?.({
+    onOffline (offline) {
+      if (offline) {
+        connection.disconnect()
+        if (status.dataset.state === 'offline') return
+      }
+      updateConnection(offline ? 'offline' : 'lost')
+    },
+    onDisconnect () {
+      connection.disconnect('Manually disconnected. Reconnect to continue.')
+      if (!reconnect.hidden) reconnect.focus()
+    },
+    onFault (detail) {
+      stalledDetail = detail
+      updateConnection('stalled', `${detail} ${simulationStates.stalled[1]}`)
+    }
+  })
+  if (simulation) {
+    app.classList.add('simulation')
+    hint.setAttribute('aria-live', 'polite')
+  }
   const transcript = createTranscript({
+    echoAuthor: simulation ? 'Local echo' : undefined,
     onRetry (original) {
       delivery.send(original, original)
       updateControls()
@@ -53,13 +84,14 @@ export function startChat () {
   })
   const delivery = createDelivery({
     getSocket: () => connection.socket,
-    disconnect: detail => connection.disconnect(detail),
+    disconnect: detail => connection.disconnect(stalledDetail ? `${stalledDetail} ${detail}` : detail),
     append: transcript.append,
     setDelivery: transcript.setDelivery,
     setRetryState: transcript.setRetryState,
-    onBufferChange: updateControls
+    onBufferChange: updateControls,
+    echoSource: simulation ? 'The Web Worker' : undefined
   })
-  const connection = createConnection(endpoint, {
+  const callbacks = {
     onState: updateConnection,
     onOpen: transcript.reconnectSeparator,
     onText (text) {
@@ -67,12 +99,14 @@ export function startChat () {
       updateControls()
     },
     onClose: delivery.close
-  })
+  }
+  const connection = createSimulation ? createSimulation(callbacks, simulation) : createConnection(endpoint, callbacks)
 
   function updateDetails () {
     const desktop = !compact.matches
     if (desktop && document.activeElement === detailsToggle) transcript.focus()
     detailsToggle.hidden = desktop
+    if (simulation && !desktop && !compactDetailsOpen && details.contains(document.activeElement)) detailsToggle.focus()
     details.open = desktop || compactDetailsOpen
   }
 
@@ -91,19 +125,27 @@ export function startChat () {
 
   function updateConnection (state, detail) {
     const focused = document.activeElement
-    const [label, instruction] = states[state]
+    if (simulation?.offline) {
+      state = 'offline'
+      detail = undefined
+    }
+    const [label, instruction] = (simulation && simulationStates[state]) || states[state]
+    const open = state === 'connected' || state === 'stalled'
+    if (state !== 'stalled') stalledDetail = ''
     status.dataset.state = state
     statusLabel.textContent = label
     hint.textContent = detail || instruction
     sendFailure = ''
-    input.disabled = state !== 'connected'
+    input.disabled = !open
+    simulation?.onConnectionState(state)
     updateControls()
-    reconnect.hidden = !['failed', 'lost', 'reconnecting'].includes(state)
-    reconnect.setAttribute('aria-disabled', String(state === 'reconnecting'))
+    reconnect.hidden = !['failed', 'lost', 'reconnecting', 'offline'].includes(state)
+    reconnect.setAttribute('aria-disabled', String(state === 'reconnecting' || state === 'offline'))
 
     if (state === 'connected' && focused === reconnect) input.focus()
-    const disabledRetry = focused?.classList.contains('message-retry') && focused.disabled
-    if (!reconnect.hidden && (focused === input || focused === send || disabledRetry)) reconnect.focus()
+    const disabledControl = focused?.disabled &&
+      (focused.classList.contains('message-retry') || focused.closest('.simulation-controls'))
+    if (!reconnect.hidden && (focused === input || focused === send || disabledControl)) reconnect.focus()
   }
 
   function readDraft () {
@@ -123,7 +165,7 @@ export function startChat () {
 
   function updateRetries () {
     const current = connection.socket
-    const socket = current && current.readyState === WebSocket.OPEN ? current : undefined
+    const socket = current && current.readyState === socketOpen ? current : undefined
     const bytes = socket?.bufferedAmount
     const full = delivery.full
     const revision = transcript.retryRevision
@@ -164,7 +206,9 @@ export function startChat () {
     updateDraft()
     syncBuffer()
   })
-  reconnect.addEventListener('click', () => connection.connect(true))
+  reconnect.addEventListener('click', () => {
+    if (reconnect.getAttribute('aria-disabled') === 'false') connection.connect(true)
+  })
 
   detailsToggle.addEventListener('click', () => { compactDetailsOpen = !details.open })
   compact.addEventListener('change', updateDetails)
@@ -172,7 +216,11 @@ export function startChat () {
   // Follow the keyboard's visible viewport while leaving pinch zoom alone.
   visualViewport?.addEventListener('resize', fitVisualViewport)
   visualViewport?.addEventListener('scroll', fitVisualViewport)
-  document.getElementById('endpoint').textContent = endpoint
-  if (typeof WebSocket === 'undefined') updateConnection('unsupported')
-  else connection.connect()
+  if (createSimulation) {
+    connection.connect()
+  } else {
+    document.getElementById('endpoint').textContent = endpoint
+    if (typeof WebSocket === 'undefined') updateConnection('unsupported')
+    else connection.connect()
+  }
 }

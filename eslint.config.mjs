@@ -5,7 +5,7 @@ import promise from 'eslint-plugin-promise'
 import globals from 'globals'
 
 export default [
-  { ignores: ['.yarn/**', 'coverage/**', 'tmp/**'] },
+  { ignores: ['.yarn/**', 'coverage/**', 'dist/**', 'tmp/**'] },
   {
     files: ['**/*.js', '**/*.mjs', '**/*.cjs', 'bin/server'],
     plugins: { '@stylistic': stylistic, 'import-x': importX, n: node, promise },
@@ -261,7 +261,11 @@ export default [
     languageOptions: { sourceType: 'script', globals: globals.browser }
   },
   {
-    files: ['www/**/*.mjs'],
+    files: ['www/**/*.mjs', 'pages/**/*.mjs'],
     languageOptions: { globals: globals.browser }
+  },
+  {
+    files: ['scripts/**/*.mjs'],
+    languageOptions: { globals: globals.node }
   }
 ]

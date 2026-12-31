@@ -168,7 +168,7 @@ button:not(:disabled) {
   color: var(--online);
 }
 
-.connection-status:is([data-state="lost"], [data-state="failed"], [data-state="local"], [data-state="unsupported"]) {
+.connection-status:is([data-state="lost"], [data-state="failed"], [data-state="local"], [data-state="unsupported"], [data-state="offline"], [data-state="stalled"]) {
   color: var(--offline);
 }
 
@@ -265,6 +265,106 @@ button:not(:disabled) {
   line-height: 1.15;
 }
 
+.simulation .workspace {
+  grid-template-columns: minmax(15rem, 26%) minmax(0, 1fr);
+}
+
+.simulation .connection {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.simulation .session {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+  margin-top: 0.55rem;
+}
+
+.simulation .endpoint {
+  grid-column: 1 / -1;
+}
+
+.simulation-controls {
+  display: grid;
+  gap: 0.55rem;
+  margin-block: 0.65rem 0.85rem;
+  padding-bottom: 0.85rem;
+  border-bottom: 1px solid var(--rule);
+  font-size: 0.8125rem;
+}
+
+.simulation-controls :is(select, button) {
+  max-width: 100%;
+  min-height: 2.25rem;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid var(--field-border);
+  border-radius: 0.5rem;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+
+.simulation-controls :is(select, button):hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.simulation-controls :disabled {
+  opacity: 0.65;
+}
+
+.simulation-network {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.simulation-network label, .simulation-actions button {
+  font-weight: 650;
+}
+
+.simulation-ranges {
+  display: grid;
+  gap: 0.3rem 0.75rem;
+}
+
+.simulation-range, .simulation-stall, .simulation-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.simulation-range input {
+  flex: 1;
+  min-width: 0;
+  min-height: 1.75rem;
+  margin: 0;
+}
+
+.simulation-range span {
+  min-width: 4.8ch;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.simulation-controls input {
+  accent-color: var(--accent);
+}
+
+.simulation-stall {
+  min-height: 1.75rem;
+}
+
+.simulation-stall input {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+}
+
+.simulation-actions {
+  flex-wrap: wrap;
+}
+
 .chat {
   --gutter: clamp(1rem, 3vw, 1.75rem);
   display: grid;
@@ -287,6 +387,10 @@ button:not(:disabled) {
 
 .chat-header p {
   font-size: 0.875rem;
+}
+
+.simulation-notice strong {
+  color: var(--accent);
 }
 
 .transcript {
@@ -533,7 +637,7 @@ button:not(:disabled) {
 }
 
 @media (max-width: 680px), (max-height: 560px) {
-  .workspace {
+  .workspace, .simulation .workspace {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
   }
@@ -550,7 +654,32 @@ button:not(:disabled) {
     display: none;
   }
 
-  .app:not([data-keyboard]):has(#connection-details[open]) {
+  .simulation .connection {
+    max-height: min(35dvh, 17rem);
+  }
+
+  .simulation-network {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .simulation-network select {
+    flex: 1;
+    min-width: min(100%, 6rem);
+  }
+
+  .simulation-ranges {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+  }
+
+  .simulation-ranges label {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .app:not([data-keyboard], .simulation):has(#connection-details[open]) {
     min-height: 25rem;
   }
 
@@ -558,6 +687,14 @@ button:not(:disabled) {
     grid-template-columns: minmax(0, 1fr) auto auto;
     gap: 0.75rem;
     margin-top: 0.45rem;
+  }
+
+  .simulation .session {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+
+  .simulation .endpoint {
+    grid-column: auto;
   }
 
   .counter dd {
@@ -583,6 +720,18 @@ button:not(:disabled) {
   .composer {
     padding-top: 0.5rem;
     padding-bottom: 0.75rem;
+  }
+}
+
+@media (pointer: coarse) {
+  .simulation-controls :is(select, button), .simulation-stall {
+    min-height: 2.75rem;
+  }
+}
+
+@media (max-width: 680px) and (min-height: 650px) {
+  .simulation .connection {
+    max-height: min(42dvh, 21rem);
   }
 }
 
@@ -626,6 +775,25 @@ button:not(:disabled) {
 
   .transcript {
     padding-block: 0.5rem;
+  }
+}
+
+@media (max-height: 450px) {
+  .simulation .connection {
+    max-height: 25dvh;
+  }
+
+  .simulation .chat-header h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .chat-header .simulation-notice {
+    margin-top: 0;
   }
 }
 

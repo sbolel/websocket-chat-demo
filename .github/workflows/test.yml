@@ -4,9 +4,21 @@ on:
     branches: [master]
   pull_request:
     types: [opened, reopened, synchronize]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Serialize master runs before testing so a slower, older build cannot replace
+# a newer pending deployment. Other refs keep independent test runs.
+concurrency:
+  group: ${{ github.ref == 'refs/heads/master' && 'github-pages' || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       matrix:
         node-version: ['24.15.0', '26.15.1']
@@ -15,6 +27,8 @@ jobs:
       HUSKY: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -33,12 +47,16 @@ jobs:
   chromium:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      pages-artifact: ${{ steps.pages-artifact.outputs.name }}
     env:
       CI: 'true'
       YARN_ENABLE_TELEMETRY: '0'
       HUSKY: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -49,6 +67,17 @@ jobs:
         run: node .yarn/releases/yarn-4.19.0.cjs playwright install --with-deps chromium
       - name: Run browser tests
         run: node .yarn/releases/yarn-4.19.0.cjs test:browser
+      - name: Name tested Pages artifact
+        id: pages-artifact
+        if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        run: echo "name=github-pages-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+      - name: Upload tested Pages bundle
+        if: steps.pages-artifact.outputs.name != ''
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          name: ${{ steps.pages-artifact.outputs.name }}
+          path: dist/websocket-chat-demo/
+          retention-days: 7
       - name: Upload browser failure diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -57,3 +86,34 @@ jobs:
           path: test-results/
           if-no-files-found: ignore
           retention-days: 7
+  deploy:
+    needs: [test, chromium]
+    if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Verify tested commit is still the head of master
+        id: current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          master_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq '.object.sha')"
+          if [[ "$master_sha" == "$GITHUB_SHA" ]]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Skipping superseded commit $GITHUB_SHA. The head of master is $master_sha."
+          fi
+      - name: Deploy tested Pages bundle
+        id: deployment
+        if: steps.current.outputs.deploy == 'true'
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: ${{ needs.chromium.outputs.pages-artifact }}
