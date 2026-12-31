@@ -51,6 +51,8 @@ Run `yarn build:pages` to stage the site in `dist/websocket-chat-demo/`. Serve t
 python3 -m http.server 8001 --bind 127.0.0.1 --directory dist
 ```
 
+When updating `actions/upload-pages-artifact` or `actions/deploy-pages`, verify the release tag and add the new full commit SHA to the repository’s Actions allowlist before pushing the workflow change. GitHub checks both references before starting any jobs, even on pull requests that skip deployment.
+
 In the repository’s **Settings → Pages**, select **GitHub Actions** as the source. Restrict the `github-pages` environment to the `master` branch.
 
 Pull requests run checks only. A push to `master` automatically publishes the tested site after both Node.js jobs and Chromium pass. To rerun the checks and deployment manually, choose **Actions → Test → Run workflow** on `master`. Confirm the deployment URL in the workflow, reload it, and try the failure exercise above.
